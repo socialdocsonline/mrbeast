@@ -1,0 +1,213 @@
+"""Request/response shapes."""
+import datetime as dt
+
+from pydantic import BaseModel, EmailStr
+
+
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+    totp_code: str | None = None
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    totp_required: bool = False
+
+
+class TwoFASetupOut(BaseModel):
+    secret: str
+    otpauth_url: str
+
+
+class TwoFAVerifyIn(BaseModel):
+    code: str
+
+
+class SmtpTestOut(BaseModel):
+    ok: bool
+    detail: str
+
+
+class SmtpSettingsIn(BaseModel):
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str | None = None  # blank/omitted = keep the stored one
+    smtp_use_ssl: bool = False
+    from_email: str = ""
+    from_name: str = "Pluto"
+    throttle_per_second: int = 10
+    batch_size: int = 30
+    pause_seconds: int = 10
+    ai_enabled: bool = False
+    ai_model: str = "claude-haiku-5-5"
+    ai_api_key: str | None = None  # blank/omitted = keep the stored one
+    append_unsubscribe: bool = True
+    footer_text: str = ""
+    public_url: str = ""
+    track_default: bool = False
+
+
+class SmtpSettingsOut(BaseModel):
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_use_ssl: bool
+    from_email: str
+    from_name: str
+    throttle_per_second: int
+    batch_size: int
+    pause_seconds: int
+    has_password: bool
+    ai_enabled: bool
+    ai_model: str
+    has_ai_key: bool
+    append_unsubscribe: bool
+    footer_text: str
+    public_url: str
+    track_default: bool
+    webhook_url: str
+
+
+class TemplateIn(BaseModel):
+    name: str
+    subject: str = ""
+    html_body: str = ""
+
+
+class TemplateOut(BaseModel):
+    id: int
+    name: str
+    subject: str
+    html_body: str
+
+    class Config:
+        from_attributes = True
+
+
+class TestSendIn(BaseModel):
+    to: EmailStr
+    subject: str = "Mr Beast by Pluto — test"
+    html_body: str = "<p>This is a test send from <b>Mr Beast by Pluto</b>. If you got this, your SMTP works. 🚀</p>"
+
+
+class SuppressionIn(BaseModel):
+    email: EmailStr
+    reason: str = "manual"
+
+
+class SuppressionOut(BaseModel):
+    id: int
+    email: str
+    reason: str
+
+    class Config:
+        from_attributes = True
+
+
+class PreviewItem(BaseModel):
+    email: str
+    name: str | None = None
+    subject: str
+    html: str
+    ai: bool  # True if the AI wrote it, False if it fell back to Stable
+
+
+class PreviewOut(BaseModel):
+    items: list[PreviewItem]
+    note: str | None = None
+
+
+class EstimateOut(BaseModel):
+    recipients: int
+    est_usd: float
+    per_email_usd: float
+    note: str
+
+
+class RecipientIn(BaseModel):
+    email: EmailStr
+    name: str | None = None
+
+
+class CampaignIn(BaseModel):
+    name: str
+    subject: str
+    html_body: str
+    recipients: list[RecipientIn]
+    mode: str = "stable"  # stable | rotate
+    dry_run: bool = False
+    schedule_at: dt.datetime | None = None  # ISO datetime; omit to send now
+    track: bool | None = None  # None = use the dashboard default
+    subject_b: str = ""
+    ab_test: bool = False
+    ab_percent: int = 20
+    ab_window_min: int = 60
+    throttle_per_second: int | None = None
+    batch_size: int | None = None
+    pause_seconds: int | None = None
+
+
+class DnsCheckIn(BaseModel):
+    domain: str
+    dkim_selector: str = ""
+
+
+class SpamCheckIn(BaseModel):
+    subject: str = ""
+    html_body: str = ""
+
+
+class ListCheckIn(BaseModel):
+    emails: list[str]
+
+
+class CommandIn(BaseModel):
+    instruction: str
+
+
+class CommandOut(BaseModel):
+    ok: bool
+    detail: str | None = None
+    name: str = ""
+    subject: str = ""
+    html_body: str = ""
+    mode: str = "stable"
+    schedule_at: str | None = None
+    audience_note: str | None = None
+
+
+class AdhocPreviewIn(BaseModel):
+    subject: str
+    html_body: str
+    recipients: list[RecipientIn]
+    mode: str = "rotate"
+
+
+class CampaignOut(BaseModel):
+    id: int
+    name: str
+    subject: str
+    mode: str
+    status: str
+    dry_run: bool
+    total: int
+    sent: int
+    failed: int
+    skipped: int
+    track: bool = False
+    opens: int = 0
+    clicks: int = 0
+    ab_test: bool = False
+    ab_phase: str = "none"
+    winner: str = ""
+
+    class Config:
+        from_attributes = True

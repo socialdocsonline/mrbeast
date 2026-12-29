@@ -1,0 +1,162 @@
+"""Rotate mode: the AI writes a personal email per customer.
+
+Safety by construction: the AI never SEES a link, price or date. We replace each with
+an opaque [[LOCKn]] token before the model sees it, let the model rewrite and restyle
+the prose around those tokens, then put the exact originals back. A validation gate
+rejects any output that dropped, duplicated or mangled a token — those customers fall
+back to the Stable copy, so a broken email can never go out."""
+import json
+import re
+
+import requests
+from sqlalchemy.orm import Session
+
+from .crypto import decrypt
+from .models import Setting
+
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+
+# Local parts that aren't real names -> use a neutral greeting instead of guessing.
+_GENERIC_LOCALS = {
+    "info", "support", "sales", "admin", "contact", "hello", "team", "office",
+    "billing", "help", "service", "no-reply", "noreply", "mail", "enquiries",
+    "accounts", "marketing", "orders",
+}
+
+_PRICE = re.compile(r"(?:[$€£₦¥R]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|ZAR|NGN))")
+_DATE = re.compile(
+    r"\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"
+    r"|\d{4}-\d{2}-\d{2}"
+    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+\d{4})?"
+    r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\b",
+    re.I,
+)
+
+
+def name_from_email(email: str) -> str | None:
+    """Best-effort first name from an address, for Rotate rows that have only an email."""
+    local = email.split("@", 1)[0].lower()
+    if local in _GENERIC_LOCALS:
+        return None
+    first = re.split(r"[._\-+0-9]+", local)[0]
+    if len(first) < 2 or not first.isalpha():
+        return None
+    return first.capitalize()
+
+
+def lock(html_body: str):
+    """Replace links, images, prices and dates with [[LOCKn]] tokens the AI must keep."""
+    tokens: dict[str, str] = {}
+    counter = {"i": 0}
+
+    def put(value: str) -> str:
+        key = f"LOCK{counter['i']}"
+        tokens[key] = value
+        counter["i"] += 1
+        return f"[[{key}]]"
+
+    def attr_repl(m):
+        return f'{m.group(1)}={m.group(2)}{put(m.group(3))}{m.group(2)}'
+
+    masked = re.sub(r'(href|src)\s*=\s*(["\'])(.*?)\2', attr_repl, html_body, flags=re.I)
+    masked = _PRICE.sub(lambda m: put(m.group(0)), masked)
+    masked = _DATE.sub(lambda m: put(m.group(0)), masked)
+    return masked, tokens
+
+
+def validate(output: str, tokens: dict) -> bool:
+    for key in tokens:
+        if output.count(f"[[{key}]]") != 1:
+            return False
+    # no stray/hallucinated tokens
+    if len(re.findall(r"\[\[LOCK\d+\]\]", output)) != len(tokens):
+        return False
+    return True
+
+
+def restore(output: str, tokens: dict) -> str:
+    for key, value in tokens.items():
+        output = output.replace(f"[[{key}]]", value)
+    return output
+
+
+def resolve_ai(db: Session):
+    row = db.get(Setting, 1)
+    if row is None:
+        return {"enabled": False, "model": "claude-haiku-5-5", "key": ""}
+    return {
+        "enabled": row.ai_enabled,
+        "model": row.ai_model or "claude-haiku-5-5",
+        "key": decrypt(row.ai_api_key_enc),
+    }
+
+
+def _call_ai(ai: dict, system: str, user: str) -> str | None:
+    if not ai.get("key"):
+        return None
+    try:
+        resp = requests.post(
+            ANTHROPIC_URL,
+            headers={
+                "x-api-key": ai["key"],
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": ai["model"],
+                "max_tokens": 1500,
+                "temperature": 0.8,
+                "system": system,
+                "messages": [{"role": "user", "content": user}],
+            },
+            timeout=40,
+        )
+        if resp.status_code != 200:
+            return None
+        parts = resp.json().get("content", [])
+        return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+    except Exception:  # noqa: BLE001 — any failure => fallback to Stable
+        return None
+
+
+def _parse_json(text: str):
+    if not text:
+        return None
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1:
+        return None
+    try:
+        return json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+
+
+SYSTEM = (
+    "You are an expert email copywriter and designer. You rewrite a master marketing "
+    "email so it feels written personally for one recipient: vary the wording, tone and "
+    "HTML styling (fonts, colors, layout) while keeping the meaning and the call to "
+    "action identical. CRITICAL: the text contains opaque tokens like [[LOCK0]], "
+    "[[LOCK3]]. Keep every token EXACTLY as written, each exactly once, never alter, "
+    "translate, duplicate or drop one — they hold locked links, prices and dates. Do "
+    "not invent facts, prices or dates. Return ONLY a JSON object: "
+    '{"subject": "...", "html": "..."} with a complete HTML email body. No prose outside the JSON.'
+)
+
+
+def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
+    """Return (subject, html) personalized for one recipient, or None to fall back."""
+    masked, tokens = lock(html_body)
+    who = f"first name: {name}" if name else "no name known; use a warm neutral greeting"
+    user = (
+        f"Recipient — {who}.\n\n"
+        f"Master subject: {subject}\n\n"
+        f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
+        "Rewrite and restyle it personally for this recipient. Return the JSON only."
+    )
+    data = _parse_json(_call_ai(ai, SYSTEM, user))
+    if not data or "subject" not in data or "html" not in data:
+        return None
+    new_html = str(data["html"])
+    if not validate(new_html, tokens):
+        return None
+    return str(data["subject"]), restore(new_html, tokens)

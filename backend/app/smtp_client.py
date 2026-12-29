@@ -1,0 +1,154 @@
+"""Provider-agnostic SMTP sending. Works with any valid credentials — AWS SES,
+Gmail, Mailgun, your own server — and the credentials are managed entirely from the
+dashboard (stored in the database), so you never touch the VPS after it's running.
+
+provider_of() groups the big shared mailbox providers (Gmail, Outlook, Yahoo,
+Comcast, iCloud, AOL...) under one lane each, and gives every other domain its own
+lane. The worker then paces each lane separately, so no provider — big or small —
+ever gets a burst."""
+import smtplib
+from dataclasses import dataclass
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formataddr
+
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .crypto import encrypt, decrypt
+from .models import Setting
+
+env = get_settings()
+
+# Known consumer providers that host many addresses behind one mail system.
+# Anything not listed paces on its own domain lane (so comcast.net, a company
+# domain, or any other address is handled — never lumped into one bucket).
+_GROUPS = {
+    "gmail.com": "gmail", "googlemail.com": "gmail",
+    "outlook.com": "outlook", "hotmail.com": "outlook", "hotmail.co.uk": "outlook",
+    "live.com": "outlook", "msn.com": "outlook",
+    "yahoo.com": "yahoo", "ymail.com": "yahoo", "yahoo.co.uk": "yahoo",
+    "comcast.net": "comcast", "xfinity.com": "comcast",
+    "icloud.com": "icloud", "me.com": "icloud", "mac.com": "icloud",
+    "aol.com": "aol",
+    "proton.me": "proton", "protonmail.com": "proton",
+    "gmx.com": "gmx", "gmx.net": "gmx",
+    "zoho.com": "zoho",
+}
+
+
+def provider_of(email: str) -> str:
+    domain = email.rsplit("@", 1)[-1].lower().strip()
+    return _GROUPS.get(domain, domain)
+
+
+@dataclass
+class SmtpConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    use_ssl: bool
+    from_email: str
+    from_name: str
+    throttle_per_second: int
+    batch_size: int
+    pause_seconds: int
+
+
+def get_or_create_settings(db: Session) -> Setting:
+    """The single settings row. Seeded from the environment on first run, then
+    edited entirely from the dashboard."""
+    row = db.get(Setting, 1)
+    if row is None:
+        row = Setting(
+            id=1,
+            smtp_host=env.smtp_host,
+            smtp_port=env.smtp_port,
+            smtp_user=env.smtp_user,
+            smtp_password_enc=encrypt(env.smtp_password),
+            smtp_use_ssl=env.smtp_use_ssl,
+            from_email=env.from_email,
+            from_name=env.from_name,
+            throttle_per_second=env.throttle_per_second,
+            batch_size=env.batch_size,
+            pause_seconds=env.pause_seconds,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+
+def resolve_smtp(db: Session) -> SmtpConfig:
+    row = get_or_create_settings(db)
+    return SmtpConfig(
+        host=row.smtp_host,
+        port=row.smtp_port,
+        user=row.smtp_user,
+        password=decrypt(row.smtp_password_enc),
+        use_ssl=row.smtp_use_ssl,
+        from_email=row.from_email,
+        from_name=row.from_name,
+        throttle_per_second=row.throttle_per_second,
+        batch_size=row.batch_size,
+        pause_seconds=row.pause_seconds,
+    )
+
+
+def _connect(cfg: SmtpConfig) -> smtplib.SMTP:
+    if cfg.use_ssl or cfg.port == 465:
+        server = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=20)
+    else:
+        server = smtplib.SMTP(cfg.host, cfg.port, timeout=20)
+        server.starttls()
+    if cfg.user:
+        server.login(cfg.user, cfg.password)
+    return server
+
+
+def test_connection(cfg: SmtpConfig) -> tuple[bool, str]:
+    """Powers the dashboard's 'Test connection' button."""
+    if not cfg.host:
+        return False, "No SMTP host set. Fill in your SMTP details and save first."
+    try:
+        server = _connect(cfg)
+        server.noop()
+        server.quit()
+        return True, f"Connected to {cfg.host} as {cfg.user or '(no user)'} — looking good."
+    except Exception as exc:  # noqa: BLE001 — report any failure plainly to the UI
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: str, html: str) -> MIMEMultipart:
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = formataddr((cfg.from_name, cfg.from_email))
+    msg["To"] = formataddr((to_name or "", to_email))
+    msg.attach(MIMEText(html, "html", "utf-8"))
+    return msg
+
+
+class Sender:
+    """One live SMTP connection reused across a batch, then closed cleanly."""
+
+    def __init__(self, cfg: SmtpConfig):
+        self.cfg = cfg
+        self.server: smtplib.SMTP | None = None
+
+    def open(self):
+        self.server = _connect(self.cfg)
+
+    def send(self, to_email: str, to_name: str | None, subject: str, html: str):
+        if self.server is None:
+            self.open()
+        msg = build_message(self.cfg, to_email, to_name, subject, html)
+        self.server.sendmail(self.cfg.from_email, [to_email], msg.as_string())
+
+    def close(self):
+        if self.server is not None:
+            try:
+                self.server.quit()
+            except Exception:  # noqa: BLE001
+                pass
+            self.server = None

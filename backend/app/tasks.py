@@ -1,0 +1,186 @@
+"""The send engine. Idempotent, per-provider paced, soft-failure backoff, dry-run —
+plus optional open/click tracking and two-phase A/B subject testing."""
+import datetime as dt
+import re
+import time
+from collections import defaultdict, deque
+from urllib.parse import quote
+
+from .database import SessionLocal
+from .models import Campaign, Recipient, Suppression
+from .smtp_client import Sender, provider_of, resolve_smtp, get_or_create_settings
+from .rotate import rotate_email, resolve_ai, name_from_email
+from .tokens import unsub_token, track_token
+
+
+def _merge(text: str, name: str | None) -> str:
+    who = name or "there"
+    return text.replace("{first_name}", who).replace("{name}", who)
+
+
+def _track(body: str, cid: int, email: str, public_url: str) -> str:
+    """Rewrite links through a click-logger and append an open pixel."""
+    tok = track_token(cid, email)
+    base = f"{public_url}/api/t"
+
+    def rl(m):
+        q, url = m.group(1), m.group(2)
+        if url.startswith("mailto:") or "/api/unsubscribe" in url:
+            return m.group(0)
+        return f'href={q}{base}/c/{cid}/{quote(email)}/{tok}?u={quote(url, safe="")}{q}'
+
+    body = re.sub(r'href=(["\'])(https?://[^"\']*)\1', rl, body, flags=re.I)
+    return body + f'<img src="{base}/o/{cid}/{quote(email)}/{tok}" width="1" height="1" alt="" style="display:none">'
+
+
+def _footer(body: str, email: str, srow) -> str:
+    if not srow.public_url:
+        return body.replace("{unsubscribe}", "#")
+    link = f"{srow.public_url}/api/unsubscribe?e={quote(email)}&t={unsub_token(email)}"
+    if "{unsubscribe}" in body:
+        return body.replace("{unsubscribe}", link)
+    if not srow.append_unsubscribe:
+        return body
+    extra = (srow.footer_text + "<br>") if srow.footer_text else ""
+    return body + (
+        f'<hr style="border:none;border-top:1px solid #ddd;margin:24px 0">'
+        f'<p style="font-size:12px;color:#888">{extra}'
+        f'<a href="{link}" style="color:#888">Unsubscribe</a></p>'
+    )
+
+
+def _interleave(recipients):
+    buckets = defaultdict(deque)
+    for r in recipients:
+        buckets[r.provider or "other"].append(r)
+    order = list(buckets.keys())
+    out = []
+    while any(buckets[p] for p in order):
+        for p in order:
+            if buckets[p]:
+                out.append(buckets[p].popleft())
+    return out
+
+
+def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
+    """Throttled, crash-safe delivery over a given recipient list."""
+    if not recipients:
+        return
+    suppressed = {s.email for s in db.query(Suppression.email).all()}
+    ordered = _interleave(recipients)
+    interval = 1.0 / max(campaign.throttle_per_second, 1)
+    cooldown = defaultdict(float)
+    sent_in_batch = 0
+    next_global = time.monotonic()
+
+    for r in ordered:
+        db.refresh(campaign)
+        if campaign.status == "stopped":
+            break
+        if r.email in suppressed:
+            r.status = "skipped"; r.error = "on suppression list"; campaign.skipped += 1; db.commit()
+            continue
+
+        now = time.monotonic()
+        wait = max(next_global - now, cooldown[r.provider] - now, 0.0)
+        if wait > 0:
+            time.sleep(wait)
+
+        r.status = "sending"; db.commit()
+
+        name = r.name or (name_from_email(r.email) if campaign.mode == "rotate" else None)
+        subject, body = _merge(subj_fn(r), name), _merge(campaign.html_body, name)
+        if use_ai:
+            gen = rotate_email(ai, subj_fn(r), campaign.html_body, name)
+            if gen:
+                subject, body = gen
+        if campaign.track and srow.public_url:
+            body = _track(body, campaign.id, r.email, srow.public_url)
+        body = _footer(body, r.email, srow)
+
+        try:
+            if not campaign.dry_run:
+                sender.send(r.email, r.name, subject, body)
+            r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
+        except Exception as exc:  # noqa: BLE001
+            r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1
+            sender.close(); cooldown[r.provider] = time.monotonic() + 5.0
+        db.commit()
+
+        next_global = time.monotonic() + interval
+        sent_in_batch += 1
+        if sent_in_batch >= campaign.batch_size:
+            sent_in_batch = 0
+            time.sleep(campaign.pause_seconds)
+
+
+def send_campaign(campaign_id: int) -> None:
+    db = SessionLocal()
+    sender = Sender(resolve_smtp(db))
+    try:
+        c = db.get(Campaign, campaign_id)
+        if c is None or c.status in ("done", "stopped"):
+            return
+        ai = resolve_ai(db)
+        srow = get_or_create_settings(db)
+        use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
+
+        pending = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.status == "pending").all()
+        for r in pending:
+            if not r.provider:
+                r.provider = provider_of(r.email)
+        db.commit()
+
+        if c.ab_test and c.subject_b and c.ab_phase in ("none", ""):
+            # Phase 1: send a test slice split A/B, then schedule the winner send.
+            n = max(2, len(pending) * c.ab_percent // 100)
+            test_slice = pending[:n]
+            for i, r in enumerate(test_slice):
+                r.variant = "a" if i % 2 == 0 else "b"
+            c.ab_phase = "testing"; c.status = "testing"; db.commit()
+            _deliver(db, sender, c, test_slice, srow, ai, use_ai, lambda r: c.subject_b if r.variant == "b" else c.subject)
+            from .queue import task_queue
+            when = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=max(1, c.ab_window_min))
+            task_queue.enqueue_at(when, finalize_ab, campaign_id, job_timeout="6h")
+            return
+
+        c.status = "sending"; db.commit()
+        _deliver(db, sender, c, pending, srow, ai, use_ai, lambda r: c.subject)
+        c = db.get(Campaign, campaign_id)
+        if c.status != "stopped":
+            c.status = "done"
+        db.commit()
+    finally:
+        sender.close(); db.close()
+
+
+def finalize_ab(campaign_id: int) -> None:
+    """Phase 2: pick the subject with more opens and send it to everyone else."""
+    db = SessionLocal()
+    sender = Sender(resolve_smtp(db))
+    try:
+        c = db.get(Campaign, campaign_id)
+        if c is None or c.ab_phase == "sent" or c.status == "stopped":
+            return
+        a = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "a", Recipient.opened == True).count()  # noqa: E712
+        b = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "b", Recipient.opened == True).count()  # noqa: E712
+        winner = "b" if b > a else "a"
+        win_subject = c.subject_b if winner == "b" else c.subject
+        c.winner = winner; c.subject = win_subject; c.ab_phase = "sent"; c.status = "sending"; db.commit()
+
+        ai = resolve_ai(db); srow = get_or_create_settings(db)
+        use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
+        remaining = db.query(Recipient).filter(
+            Recipient.campaign_id == campaign_id, Recipient.status == "pending", Recipient.variant.is_(None)
+        ).all()
+        for r in remaining:
+            if not r.provider:
+                r.provider = provider_of(r.email)
+        db.commit()
+        _deliver(db, sender, c, remaining, srow, ai, use_ai, lambda r: win_subject)
+        c = db.get(Campaign, campaign_id)
+        if c.status != "stopped":
+            c.status = "done"
+        db.commit()
+    finally:
+        sender.close(); db.close()

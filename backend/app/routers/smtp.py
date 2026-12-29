@@ -1,0 +1,91 @@
+"""SMTP settings + connection test, all driven from the dashboard. The password is
+stored encrypted and never sent back to the browser."""
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import User
+from ..crypto import encrypt
+from ..schemas import SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn
+from ..security import current_user
+from ..smtp_client import test_connection, resolve_smtp, get_or_create_settings, Sender
+from ..tokens import webhook_secret
+
+router = APIRouter(prefix="/smtp", tags=["smtp"])
+
+
+def _to_out(row) -> SmtpSettingsOut:
+    return SmtpSettingsOut(
+        smtp_host=row.smtp_host,
+        smtp_port=row.smtp_port,
+        smtp_user=row.smtp_user,
+        smtp_use_ssl=row.smtp_use_ssl,
+        from_email=row.from_email,
+        from_name=row.from_name,
+        throttle_per_second=row.throttle_per_second,
+        batch_size=row.batch_size,
+        pause_seconds=row.pause_seconds,
+        has_password=bool(row.smtp_password_enc),
+        ai_enabled=row.ai_enabled,
+        ai_model=row.ai_model,
+        has_ai_key=bool(row.ai_api_key_enc),
+        append_unsubscribe=row.append_unsubscribe,
+        footer_text=row.footer_text,
+        public_url=row.public_url,
+        track_default=row.track_default,
+        webhook_url=(f"{row.public_url}/api/webhooks/ses?k={webhook_secret()}" if row.public_url else ""),
+    )
+
+
+@router.get("/settings", response_model=SmtpSettingsOut)
+def get_settings_route(_: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _to_out(get_or_create_settings(db))
+
+
+@router.put("/settings", response_model=SmtpSettingsOut)
+def save_settings(body: SmtpSettingsIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = get_or_create_settings(db)
+    row.smtp_host = body.smtp_host.strip()
+    row.smtp_port = body.smtp_port
+    row.smtp_user = body.smtp_user.strip()
+    row.smtp_use_ssl = body.smtp_use_ssl
+    row.from_email = body.from_email.strip()
+    row.from_name = body.from_name.strip() or "Pluto"
+    row.throttle_per_second = max(1, body.throttle_per_second)
+    row.batch_size = max(1, body.batch_size)
+    row.pause_seconds = max(0, body.pause_seconds)
+    row.ai_enabled = body.ai_enabled
+    row.ai_model = body.ai_model.strip() or "claude-haiku-5-5"
+    row.append_unsubscribe = body.append_unsubscribe
+    row.footer_text = body.footer_text
+    row.public_url = body.public_url.strip().rstrip("/")
+    row.track_default = body.track_default
+    # Only overwrite a secret when a new one is actually provided.
+    if body.smtp_password:
+        row.smtp_password_enc = encrypt(body.smtp_password)
+    if body.ai_api_key:
+        row.ai_api_key_enc = encrypt(body.ai_api_key)
+    db.commit()
+    db.refresh(row)
+    return _to_out(row)
+
+
+@router.post("/test", response_model=SmtpTestOut)
+def smtp_test(_: User = Depends(current_user), db: Session = Depends(get_db)):
+    ok, detail = test_connection(resolve_smtp(db))
+    return SmtpTestOut(ok=ok, detail=detail)
+
+
+@router.post("/test-send", response_model=SmtpTestOut)
+def test_send(body: TestSendIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    cfg = resolve_smtp(db)
+    if not cfg.host:
+        return SmtpTestOut(ok=False, detail="No SMTP host set. Save your SMTP settings first.")
+    sender = Sender(cfg)
+    try:
+        sender.send(body.to, None, body.subject, body.html_body)
+        return SmtpTestOut(ok=True, detail=f"Test email sent to {body.to}.")
+    except Exception as exc:  # noqa: BLE001
+        return SmtpTestOut(ok=False, detail=f"{type(exc).__name__}: {exc}")
+    finally:
+        sender.close()

@@ -1,0 +1,56 @@
+const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+function token() {
+  return localStorage.getItem("beast_token") || "";
+}
+
+export function setToken(t) {
+  localStorage.setItem("beast_token", t);
+}
+
+export function clearToken() {
+  localStorage.removeItem("beast_token");
+}
+
+export function loggedIn() {
+  return !!token();
+}
+
+async function req(path, { method = "GET", body, auth = true } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (auth && token()) headers.Authorization = `Bearer ${token()}`;
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+export const api = {
+  register: (email, password) => req("/auth/register", { method: "POST", body: { email, password }, auth: false }),
+  login: (email, password, totp_code) =>
+    req("/auth/login", { method: "POST", body: { email, password, totp_code }, auth: false }),
+  smtpTest: () => req("/smtp/test", { method: "POST" }),
+  testSend: (payload) => req("/smtp/test-send", { method: "POST", body: payload }),
+  getSettings: () => req("/smtp/settings"),
+  saveSettings: (payload) => req("/smtp/settings", { method: "PUT", body: payload }),
+  listTemplates: () => req("/templates"),
+  saveTemplate: (payload) => req("/templates", { method: "POST", body: payload }),
+  deleteTemplate: (id) => req(`/templates/${id}`, { method: "DELETE" }),
+  listSuppressions: () => req("/suppressions"),
+  addSuppression: (payload) => req("/suppressions", { method: "POST", body: payload }),
+  deleteSuppression: (id) => req(`/suppressions/${id}`, { method: "DELETE" }),
+  createCampaign: (payload) => req("/campaigns", { method: "POST", body: payload }),
+  previewCampaign: (payload) => req("/campaigns/preview", { method: "POST", body: payload }),
+  aiCommand: (payload) => req("/ai/command", { method: "POST", body: payload }),
+  dnsCheck: (payload) => req("/deliverability/dns", { method: "POST", body: payload }),
+  spamCheck: (payload) => req("/deliverability/spam", { method: "POST", body: payload }),
+  listCheck: (payload) => req("/deliverability/list", { method: "POST", body: payload }),
+  sendCampaign: (id) => req(`/campaigns/${id}/send`, { method: "POST" }),
+  stopCampaign: (id) => req(`/campaigns/${id}/stop`, { method: "POST" }),
+  getCampaign: (id) => req(`/campaigns/${id}`),
+  listCampaigns: () => req("/campaigns"),
+};

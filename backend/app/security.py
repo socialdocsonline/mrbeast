@@ -1,0 +1,62 @@
+"""Passwords, JWT tokens, and TOTP two-factor — all server-side."""
+import datetime as dt
+
+import pyotp
+from jose import jwt, JWTError
+from passlib.context import CryptContext
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .database import get_db
+from .models import User
+
+settings = get_settings()
+pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
+
+
+def hash_password(raw: str) -> str:
+    return pwd.hash(raw)
+
+
+def verify_password(raw: str, hashed: str) -> bool:
+    return pwd.verify(raw, hashed)
+
+
+def create_token(subject: str) -> str:
+    expire = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=settings.jwt_expire_minutes)
+    payload = {"sub": subject, "exp": expire}
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def new_totp_secret() -> str:
+    return pyotp.random_base32()
+
+
+def totp_uri(secret: str, email: str) -> str:
+    return pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name="Mr Beast by Pluto")
+
+
+def totp_valid(secret: str, code: str) -> bool:
+    return pyotp.TOTP(secret).verify(code, valid_window=1)
+
+
+def current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)) -> User:
+    cred_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        email = payload.get("sub")
+        if not email:
+            raise cred_error
+    except JWTError:
+        raise cred_error
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise cred_error
+    return user
