@@ -31,9 +31,15 @@ async function req(path, { method = "GET", body, auth = true } = {}) {
 
 export const api = {
   register: (email, password) => req("/auth/register", { method: "POST", body: { email, password }, auth: false }),
-  login: (email, password, totp_code) =>
-    req("/auth/login", { method: "POST", body: { email, password, totp_code }, auth: false }),
+  login: (login, password, totp_code) =>
+    req("/auth/login", { method: "POST", body: { login, password, totp_code }, auth: false }),
   me: () => req("/auth/me"),
+  adminOverview: () => req("/admin/overview"),
+  adminUsers: () => req("/admin/users"),
+  adminCreateUser: (payload) => req("/admin/users", { method: "POST", body: payload }),
+  adminUpdateUser: (id, payload) => req(`/admin/users/${id}`, { method: "PATCH", body: payload }),
+  adminResetPw: (id, new_password) => req(`/admin/users/${id}/password`, { method: "POST", body: { new_password } }),
+  adminDeleteUser: (id) => req(`/admin/users/${id}`, { method: "DELETE" }),
   setup2fa: () => req("/auth/2fa/setup", { method: "POST" }),
   enable2fa: (code) => req("/auth/2fa/enable", { method: "POST", body: { code } }),
   disable2fa: () => req("/auth/2fa/disable", { method: "POST" }),

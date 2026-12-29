@@ -10,7 +10,10 @@ const GROUPS = [
   { label: "System", items: [["smtp", "SMTP"], ["settings", "Settings"]] },
 ];
 
-export default function Sidebar({ view, setView, onLogout, theme, setTheme }) {
+const ADMIN_GROUP = { label: "Admin", items: [["admin", "Admin panel"]] };
+
+export default function Sidebar({ view, setView, onLogout, theme, setTheme, isAdmin }) {
+  const groups = isAdmin ? [...GROUPS, ADMIN_GROUP] : GROUPS;
   return (
     <aside className="side">
       <div className="logo">
@@ -20,7 +23,7 @@ export default function Sidebar({ view, setView, onLogout, theme, setTheme }) {
 
       <div className="nav-scroll">
         <nav className="nav">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <div className="nav-group" key={g.label}>
               <div className="nav-group-label">{g.label}</div>
               {g.items.map(([key, label]) => (

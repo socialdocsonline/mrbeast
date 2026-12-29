@@ -80,8 +80,8 @@ def restore(output: str, tokens: dict) -> str:
     return output
 
 
-def resolve_ai(db: Session):
-    row = db.get(Setting, 1)
+def resolve_ai(db: Session, user_id: int | None = None):
+    row = db.query(Setting).filter(Setting.user_id == user_id).first()
     if row is None:
         return {"enabled": False, "model": "claude-haiku-5-5", "key": ""}
     return {

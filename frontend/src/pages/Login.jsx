@@ -43,8 +43,9 @@ export default function Login({ onIn }) {
           <div className="logo-mark">M</div>
           <div className="logo-name" style={{ fontSize: 17 }}>Mr Beast<small>by Pluto</small></div>
         </div>
-        <label>Email</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yourdomain.com" />
+        <label>{mode === "register" ? "Email" : "Username or email"}</label>
+        <input value={email} onChange={(e) => setEmail(e.target.value)}
+          placeholder={mode === "register" ? "you@yourdomain.com" : "username or you@domain.com"} />
         <label>Password</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         {needTotp && (

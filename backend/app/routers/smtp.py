@@ -41,13 +41,13 @@ def _to_out(row) -> SmtpSettingsOut:
 
 
 @router.get("/settings", response_model=SmtpSettingsOut)
-def get_settings_route(_: User = Depends(current_user), db: Session = Depends(get_db)):
-    return _to_out(get_or_create_settings(db))
+def get_settings_route(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _to_out(get_or_create_settings(db, user.id))
 
 
 @router.put("/settings", response_model=SmtpSettingsOut)
-def save_settings(body: SmtpSettingsIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    row = get_or_create_settings(db)
+def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = get_or_create_settings(db, user.id)
     row.smtp_host = body.smtp_host.strip()
     row.smtp_port = body.smtp_port
     row.smtp_user = body.smtp_user.strip()
@@ -77,14 +77,14 @@ def save_settings(body: SmtpSettingsIn, _: User = Depends(current_user), db: Ses
 
 
 @router.post("/test", response_model=SmtpTestOut)
-def smtp_test(_: User = Depends(current_user), db: Session = Depends(get_db)):
-    ok, detail = test_connection(resolve_smtp(db))
+def smtp_test(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ok, detail = test_connection(resolve_smtp(db, user.id))
     return SmtpTestOut(ok=ok, detail=detail)
 
 
 @router.post("/test-send", response_model=SmtpTestOut)
-def test_send(body: TestSendIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    cfg = resolve_smtp(db)
+def test_send(body: TestSendIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    cfg = resolve_smtp(db, user.id)
     if not cfg.host:
         return SmtpTestOut(ok=False, detail="No SMTP host set. Save your SMTP settings first.")
     sender = Sender(cfg)

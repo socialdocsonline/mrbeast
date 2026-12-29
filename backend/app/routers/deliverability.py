@@ -22,6 +22,6 @@ def spam(body: SpamCheckIn, _: User = Depends(current_user)):
 
 
 @router.post("/list")
-def listcheck(body: ListCheckIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    suppressed = {s.email for s in db.query(Suppression.email).all()}
+def listcheck(body: ListCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    suppressed = {s.email for s in db.query(Suppression.email).filter(Suppression.user_id == user.id).all()}
     return list_health(body.emails, suppressed)

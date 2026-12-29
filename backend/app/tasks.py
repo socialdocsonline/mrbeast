@@ -33,10 +33,15 @@ def _track(body: str, cid: int, email: str, public_url: str) -> str:
     return body + f'<img src="{base}/o/{cid}/{quote(email)}/{tok}" width="1" height="1" alt="" style="display:none">'
 
 
-def _footer(body: str, email: str, srow) -> str:
+def _unsub_link(srow, email: str, user_id) -> str:
+    u = f"&u={user_id}" if user_id else ""
+    return f"{srow.public_url}/api/unsubscribe?e={quote(email)}&t={unsub_token(email)}{u}"
+
+
+def _footer(body: str, email: str, srow, user_id=None) -> str:
     if not srow.public_url:
         return body.replace("{unsubscribe}", "#")
-    link = f"{srow.public_url}/api/unsubscribe?e={quote(email)}&t={unsub_token(email)}"
+    link = _unsub_link(srow, email, user_id)
     if "{unsubscribe}" in body:
         return body.replace("{unsubscribe}", link)
     if not srow.append_unsubscribe:
@@ -66,7 +71,7 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
     """Throttled, crash-safe delivery over a given recipient list."""
     if not recipients:
         return
-    suppressed = {s.email for s in db.query(Suppression.email).all()}
+    suppressed = {s.email for s in db.query(Suppression.email).filter(Suppression.user_id == campaign.user_id).all()}
     ordered = _interleave(recipients)
     interval = 1.0 / max(campaign.throttle_per_second, 1)
     cooldown = defaultdict(float)
@@ -96,9 +101,9 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
                 subject, body = gen
         if campaign.track and srow.public_url:
             body = _track(body, campaign.id, r.email, srow.public_url)
-        body = _footer(body, r.email, srow)
+        body = _footer(body, r.email, srow, campaign.user_id)
 
-        list_unsub = f"{srow.public_url}/api/unsubscribe?e={quote(r.email)}&t={unsub_token(r.email)}" if srow.public_url else None
+        list_unsub = _unsub_link(srow, r.email, campaign.user_id) if srow.public_url else None
         try:
             if not campaign.dry_run:
                 sender.send(r.email, r.name, subject, body, list_unsub)
@@ -117,13 +122,14 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
 
 def send_campaign(campaign_id: int) -> None:
     db = SessionLocal()
-    sender = Sender(resolve_smtp(db))
+    sender = None
     try:
         c = db.get(Campaign, campaign_id)
         if c is None or c.status in ("done", "stopped"):
             return
-        ai = resolve_ai(db)
-        srow = get_or_create_settings(db)
+        sender = Sender(resolve_smtp(db, c.user_id))
+        ai = resolve_ai(db, c.user_id)
+        srow = get_or_create_settings(db, c.user_id)
         use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
 
         pending = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.status == "pending").all()
@@ -152,24 +158,27 @@ def send_campaign(campaign_id: int) -> None:
             c.status = "done"
         db.commit()
     finally:
-        sender.close(); db.close()
+        if sender is not None:
+            sender.close()
+        db.close()
 
 
 def finalize_ab(campaign_id: int) -> None:
     """Phase 2: pick the subject with more opens and send it to everyone else."""
     db = SessionLocal()
-    sender = Sender(resolve_smtp(db))
+    sender = None
     try:
         c = db.get(Campaign, campaign_id)
         if c is None or c.ab_phase == "sent" or c.status == "stopped":
             return
+        sender = Sender(resolve_smtp(db, c.user_id))
         a = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "a", Recipient.opened == True).count()  # noqa: E712
         b = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "b", Recipient.opened == True).count()  # noqa: E712
         winner = "b" if b > a else "a"
         win_subject = c.subject_b if winner == "b" else c.subject
         c.winner = winner; c.subject = win_subject; c.ab_phase = "sent"; c.status = "sending"; db.commit()
 
-        ai = resolve_ai(db); srow = get_or_create_settings(db)
+        ai = resolve_ai(db, c.user_id); srow = get_or_create_settings(db, c.user_id)
         use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
         remaining = db.query(Recipient).filter(
             Recipient.campaign_id == campaign_id, Recipient.status == "pending", Recipient.variant.is_(None)
@@ -184,4 +193,6 @@ def finalize_ab(campaign_id: int) -> None:
             c.status = "done"
         db.commit()
     finally:
-        sender.close(); db.close()
+        if sender is not None:
+            sender.close()
+        db.close()

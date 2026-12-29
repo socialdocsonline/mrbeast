@@ -51,12 +51,23 @@ def current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)) ->
     )
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-        email = payload.get("sub")
-        if not email:
+        sub = payload.get("sub")
+        if not sub:
             raise cred_error
     except JWTError:
         raise cred_error
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
+    user = None
+    # Tokens carry the user id (new scheme); fall back to email for any old token.
+    if str(sub).isdigit():
+        user = db.get(User, int(sub))
+    if user is None:
+        user = db.query(User).filter(User.email == sub).first()
+    if not user or not user.active:
         raise cred_error
+    return user
+
+
+def require_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
     return user

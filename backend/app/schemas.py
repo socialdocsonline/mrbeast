@@ -10,7 +10,7 @@ class RegisterIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    login: str  # username or email
     password: str
     totp_code: str | None = None
 
@@ -85,6 +85,43 @@ class SmtpSettingsOut(BaseModel):
 class ChangePasswordIn(BaseModel):
     current_password: str
     new_password: str
+
+
+# ---- Admin / multi-user ----
+class AdminUserIn(BaseModel):
+    username: str
+    password: str
+    email: str | None = None
+    role: str = "user"  # user | admin
+
+
+class AdminUserPatch(BaseModel):
+    active: bool | None = None
+    role: str | None = None
+
+
+class AdminResetPwIn(BaseModel):
+    new_password: str
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    username: str | None = None
+    email: str | None = None
+    role: str = "user"
+    active: bool = True
+    campaigns: int = 0
+    sent: int = 0
+    created_at: dt.datetime | None = None
+
+
+class AdminOverviewOut(BaseModel):
+    users: int
+    active_users: int
+    campaigns: int
+    emails_sent: int
+    opens: int
+    clicks: int
 
 
 class TemplateIn(BaseModel):

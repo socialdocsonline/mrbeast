@@ -18,11 +18,21 @@ router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 settings = get_settings()
 
 
+def _owned(db: Session, campaign_id: int, user: User) -> Campaign:
+    """Fetch a campaign and guarantee it belongs to this user (404 otherwise, so one
+    user can never see or touch another's campaigns)."""
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None or campaign.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Campaign not found.")
+    return campaign
+
+
 @router.post("", response_model=CampaignOut)
-def create_campaign(body: CampaignIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    cfg = get_or_create_settings(db)  # throttle defaults come from dashboard settings
+def create_campaign(body: CampaignIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    cfg = get_or_create_settings(db, user.id)  # throttle defaults come from this user's settings
     mode = "rotate" if body.mode == "rotate" else "stable"
     campaign = Campaign(
+        user_id=user.id,
         name=body.name,
         subject=body.subject,
         html_body=body.html_body,
@@ -57,10 +67,8 @@ def create_campaign(body: CampaignIn, _: User = Depends(current_user), db: Sessi
 
 
 @router.post("/{campaign_id}/send", response_model=CampaignOut)
-def start_send(campaign_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None:
-        raise HTTPException(status_code=404, detail="Campaign not found.")
+def start_send(campaign_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    campaign = _owned(db, campaign_id, user)
     if campaign.status in ("queued", "sending", "scheduled"):
         raise HTTPException(status_code=409, detail="Campaign is already running or scheduled.")
     now = dt.datetime.now(dt.timezone.utc)
@@ -80,10 +88,8 @@ def start_send(campaign_id: int, _: User = Depends(current_user), db: Session = 
 
 
 @router.post("/{campaign_id}/stop", response_model=CampaignOut)
-def stop_send(campaign_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None:
-        raise HTTPException(status_code=404, detail="Campaign not found.")
+def stop_send(campaign_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    campaign = _owned(db, campaign_id, user)
     campaign.status = "stopped"
     db.commit()
     db.refresh(campaign)
@@ -91,22 +97,19 @@ def stop_send(campaign_id: int, _: User = Depends(current_user), db: Session = D
 
 
 @router.get("", response_model=list[CampaignOut])
-def list_campaigns(_: User = Depends(current_user), db: Session = Depends(get_db)):
-    return db.query(Campaign).order_by(Campaign.id.desc()).all()
+def list_campaigns(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return db.query(Campaign).filter(Campaign.user_id == user.id).order_by(Campaign.id.desc()).all()
 
 
 @router.get("/{campaign_id}", response_model=CampaignOut)
-def get_campaign(campaign_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None:
-        raise HTTPException(status_code=404, detail="Campaign not found.")
-    return campaign
+def get_campaign(campaign_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _owned(db, campaign_id, user)
 
 
 @router.post("/preview", response_model=PreviewOut)
-def preview_adhoc(body: AdhocPreviewIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def preview_adhoc(body: AdhocPreviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generate a few real samples from unsaved compose content, before creating a campaign."""
-    ai = resolve_ai(db)
+    ai = resolve_ai(db, user.id)
     items: list[PreviewItem] = []
     note = None
     for r in body.recipients[:3]:
@@ -127,16 +130,14 @@ def preview_adhoc(body: AdhocPreviewIn, _: User = Depends(current_user), db: Ses
 
 
 @router.post("/{campaign_id}/preview", response_model=PreviewOut)
-def preview_campaign(campaign_id: int, count: int = 3, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def preview_campaign(campaign_id: int, count: int = 3, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generate a few real Rotate samples so you can see and approve before sending."""
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None:
-        raise HTTPException(status_code=404, detail="Campaign not found.")
+    campaign = _owned(db, campaign_id, user)
     recipients = (
         db.query(Recipient).filter(Recipient.campaign_id == campaign_id)
         .order_by(Recipient.id).limit(max(1, min(count, 5))).all()
     )
-    ai = resolve_ai(db)
+    ai = resolve_ai(db, user.id)
     items: list[PreviewItem] = []
     note = None
     for r in recipients:
@@ -157,11 +158,9 @@ def preview_campaign(campaign_id: int, count: int = 3, _: User = Depends(current
 
 
 @router.get("/{campaign_id}/estimate", response_model=EstimateOut)
-def estimate_campaign(campaign_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def estimate_campaign(campaign_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Rough AI cost before you send (Rotate only). Stable mode is free."""
-    campaign = db.get(Campaign, campaign_id)
-    if campaign is None:
-        raise HTTPException(status_code=404, detail="Campaign not found.")
+    campaign = _owned(db, campaign_id, user)
     n = campaign.total
     if campaign.mode != "rotate":
         return EstimateOut(recipients=n, est_usd=0.0, per_email_usd=0.0, note="Stable mode uses no AI — $0.")

@@ -25,8 +25,8 @@ SYSTEM = (
 
 
 @router.post("/command", response_model=CommandOut)
-def command(body: CommandIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    ai = resolve_ai(db)
+def command(body: CommandIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ai = resolve_ai(db, user.id)
     if not ai.get("key"):
         return CommandOut(ok=False, detail="Add your AI key in Settings to use the command bar.")
     now = dt.datetime.now(dt.timezone.utc).isoformat()

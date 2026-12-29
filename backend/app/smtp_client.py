@@ -59,32 +59,43 @@ class SmtpConfig:
     list_unsubscribe: bool = True
 
 
-def get_or_create_settings(db: Session) -> Setting:
-    """The single settings row. Seeded from the environment on first run, then
-    edited entirely from the dashboard."""
-    row = db.get(Setting, 1)
+def get_or_create_settings(db: Session, user_id: int | None = None) -> Setting:
+    """Each user has their own settings row (own SMTP, own AI key, own from-address).
+    The very first row on a fresh install is seeded from the environment so the owner's
+    existing credentials keep working; every later user starts blank and configures
+    their own from the dashboard."""
+    row = db.query(Setting).filter(Setting.user_id == user_id).first()
     if row is None:
-        row = Setting(
-            id=1,
-            smtp_host=env.smtp_host,
-            smtp_port=env.smtp_port,
-            smtp_user=env.smtp_user,
-            smtp_password_enc=encrypt(env.smtp_password),
-            smtp_use_ssl=env.smtp_use_ssl,
-            from_email=env.from_email,
-            from_name=env.from_name,
-            throttle_per_second=env.throttle_per_second,
-            batch_size=env.batch_size,
-            pause_seconds=env.pause_seconds,
-        )
+        first_ever = db.query(Setting).count() == 0
+        if first_ever:
+            row = Setting(
+                user_id=user_id,
+                smtp_host=env.smtp_host,
+                smtp_port=env.smtp_port,
+                smtp_user=env.smtp_user,
+                smtp_password_enc=encrypt(env.smtp_password),
+                smtp_use_ssl=env.smtp_use_ssl,
+                from_email=env.from_email,
+                from_name=env.from_name,
+                throttle_per_second=env.throttle_per_second,
+                batch_size=env.batch_size,
+                pause_seconds=env.pause_seconds,
+            )
+        else:
+            row = Setting(
+                user_id=user_id,
+                throttle_per_second=env.throttle_per_second,
+                batch_size=env.batch_size,
+                pause_seconds=env.pause_seconds,
+            )
         db.add(row)
         db.commit()
         db.refresh(row)
     return row
 
 
-def resolve_smtp(db: Session) -> SmtpConfig:
-    row = get_or_create_settings(db)
+def resolve_smtp(db: Session, user_id: int | None = None) -> SmtpConfig:
+    row = get_or_create_settings(db, user_id)
     return SmtpConfig(
         host=row.smtp_host,
         port=row.smtp_port,

@@ -21,44 +21,53 @@ def _page(msg: str) -> str:
 
 
 @router.get("/suppressions", response_model=list[SuppressionOut])
-def list_suppressions(_: User = Depends(current_user), db: Session = Depends(get_db)):
-    return db.query(Suppression).order_by(Suppression.id.desc()).all()
+def list_suppressions(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return db.query(Suppression).filter(Suppression.user_id == user.id).order_by(Suppression.id.desc()).all()
 
 
 @router.post("/suppressions", response_model=SuppressionOut)
-def add_suppression(body: SuppressionIn, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def add_suppression(body: SuppressionIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     email = body.email.lower()
-    existing = db.query(Suppression).filter(Suppression.email == email).first()
+    existing = db.query(Suppression).filter(
+        Suppression.user_id == user.id, Suppression.email == email
+    ).first()
     if existing:
         return existing
-    s = Suppression(email=email, reason=body.reason)
+    s = Suppression(user_id=user.id, email=email, reason=body.reason)
     db.add(s); db.commit(); db.refresh(s)
     return s
 
 
 @router.delete("/suppressions/{sid}")
-def delete_suppression(sid: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_suppression(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     s = db.get(Suppression, sid)
-    if s:
+    if s and s.user_id == user.id:
         db.delete(s); db.commit()
     return {"deleted": True}
 
 
+def _suppress_for_user(db: Session, user_id: int | None, email: str):
+    """Add a suppression for one user, de-duplicated. user_id comes from the signed
+    email's link (&u=) so an unsubscribe only affects the sender who mailed them."""
+    uid = int(user_id) if user_id else None
+    if not db.query(Suppression).filter(Suppression.user_id == uid, Suppression.email == email).first():
+        db.add(Suppression(user_id=uid, email=email, reason="unsubscribe")); db.commit()
+
+
 @router.get("/unsubscribe", response_class=HTMLResponse)
-def unsubscribe(e: str, t: str, db: Session = Depends(get_db)):
+def unsubscribe(e: str, t: str, u: str = "", db: Session = Depends(get_db)):
     """Public — reached from the unsubscribe link in emails. No auth."""
     email = (e or "").lower()
     if not unsub_valid(email, t):
         return HTMLResponse(_page("This unsubscribe link is invalid."), status_code=400)
-    if not db.query(Suppression).filter(Suppression.email == email).first():
-        db.add(Suppression(email=email, reason="unsubscribe")); db.commit()
+    _suppress_for_user(db, u or None, email)
     return HTMLResponse(_page("You're unsubscribed. You won't receive more of these emails."))
 
 
 @router.post("/unsubscribe")
-def unsubscribe_oneclick(e: str = "", t: str = "", db: Session = Depends(get_db)):
+def unsubscribe_oneclick(e: str = "", t: str = "", u: str = "", db: Session = Depends(get_db)):
     """RFC 8058 one-click: mailbox providers POST here from the List-Unsubscribe header."""
     email = (e or "").lower()
-    if unsub_valid(email, t) and not db.query(Suppression).filter(Suppression.email == email).first():
-        db.add(Suppression(email=email, reason="unsubscribe")); db.commit()
+    if unsub_valid(email, t):
+        _suppress_for_user(db, u or None, email)
     return {"ok": True}

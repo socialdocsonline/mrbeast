@@ -15,27 +15,42 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=TokenOut)
 def register(body: RegisterIn, db: Session = Depends(get_db)):
-    # Phase 1: single-owner. First account is you; further sign-ups are blocked.
+    # The very first account to register becomes the platform admin/owner.
+    # After that, only the admin can create accounts (see the admin router).
     if db.query(User).count() > 0:
-        raise HTTPException(status_code=403, detail="Registration is closed. One owner account exists.")
-    user = User(email=body.email.lower(), hashed_password=hash_password(body.password))
+        raise HTTPException(status_code=403, detail="Registration is closed. Ask your admin for an account.")
+    user = User(
+        email=body.email.lower(),
+        username="admin",
+        role="admin",
+        active=True,
+        hashed_password=hash_password(body.password),
+    )
     db.add(user)
     db.commit()
-    return TokenOut(access_token=create_token(user.email))
+    db.refresh(user)
+    return TokenOut(access_token=create_token(str(user.id)))
 
 
 @router.post("/login", response_model=TokenOut)
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email.lower()).first()
+    ident = body.login.strip().lower()
+    user = (
+        db.query(User)
+        .filter((User.username == ident) | (User.email == ident))
+        .first()
+    )
     if not user or not verify_password(body.password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Wrong email or password.")
+        raise HTTPException(status_code=401, detail="Wrong username or password.")
+    if not user.active:
+        raise HTTPException(status_code=403, detail="This account has been disabled.")
     if user.totp_enabled:
         if not body.totp_code:
             # Signal the UI to ask for the 6-digit code.
             return TokenOut(access_token="", totp_required=True)
         if not totp_valid(user.totp_secret or "", body.totp_code):
             raise HTTPException(status_code=401, detail="Invalid 2FA code.")
-    return TokenOut(access_token=create_token(user.email))
+    return TokenOut(access_token=create_token(str(user.id)))
 
 
 @router.post("/2fa/setup", response_model=TwoFASetupOut)
@@ -43,7 +58,7 @@ def setup_2fa(user: User = Depends(current_user), db: Session = Depends(get_db))
     secret = new_totp_secret()
     user.totp_secret = secret
     db.commit()
-    return TwoFASetupOut(secret=secret, otpauth_url=totp_uri(secret, user.email))
+    return TwoFASetupOut(secret=secret, otpauth_url=totp_uri(secret, user.email or user.username or "user"))
 
 
 @router.post("/2fa/enable")
@@ -65,7 +80,14 @@ def disable_2fa(user: User = Depends(current_user), db: Session = Depends(get_db
 
 @router.get("/me")
 def me(user: User = Depends(current_user)):
-    return {"email": user.email, "totp_enabled": user.totp_enabled}
+    return {
+        "id": user.id,
+        "email": user.email,
+        "username": user.username,
+        "role": user.role,
+        "is_admin": user.role == "admin",
+        "totp_enabled": user.totp_enabled,
+    }
 
 
 @router.post("/password")

@@ -34,6 +34,7 @@ class Campaign(Base):
     __tablename__ = "campaigns"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(200))
     subject: Mapped[str] = mapped_column(String(500))
     html_body: Mapped[str] = mapped_column(Text)
@@ -94,7 +95,8 @@ class Setting(Base):
     stored encrypted at rest — never returned to the browser in the clear."""
     __tablename__ = "settings"
 
-    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, unique=True, nullable=True)
     smtp_host: Mapped[str] = mapped_column(String(255), default="")
     smtp_port: Mapped[int] = mapped_column(Integer, default=587)
     smtp_user: Mapped[str] = mapped_column(String(255), default="")
@@ -127,6 +129,7 @@ class Template(Base):
     __tablename__ = "templates"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(200))
     subject: Mapped[str] = mapped_column(String(500), default="")
     html_body: Mapped[str] = mapped_column(Text, default="")
@@ -136,9 +139,11 @@ class Template(Base):
 class Suppression(Base):
     """Permanent do-not-send list: unsubscribes and hard bounces land here."""
     __tablename__ = "suppressions"
+    __table_args__ = (UniqueConstraint("user_id", "email", name="uq_user_suppression"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
     reason: Mapped[str] = mapped_column(String(40), default="unsubscribe")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
