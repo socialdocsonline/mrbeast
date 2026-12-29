@@ -8,6 +8,8 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [aiTest, setAiTest] = useState(null);
+  const [aiTesting, setAiTesting] = useState(false);
 
   // Security
   const [twoFA, setTwoFA] = useState(false);
@@ -32,6 +34,13 @@ export default function Settings() {
       setF(s); setHasAiKey(s.has_ai_key); setAiKey(""); setSaved(true);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
+  };
+
+  const testAi = async () => {
+    setAiTesting(true); setAiTest(null);
+    try { setAiTest(await api.testAi()); }
+    catch (e) { setAiTest({ ok: false, detail: e.message }); }
+    finally { setAiTesting(false); }
   };
 
   const startSetup = async () => { setSecMsg(""); try { setSetup(await api.setup2fa()); } catch (e) { setSecMsg(e.message); } };
@@ -68,6 +77,15 @@ export default function Settings() {
           <div><label>Model</label><input value={f.ai_model} onChange={(e) => set("ai_model", e.target.value)} placeholder="claude-haiku-5-5" /></div>
           <div><label>Anthropic API key {hasAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label><input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder={hasAiKey ? "stored" : "sk-ant-..."} /></div>
         </div>
+        <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <button className="btn ghost" onClick={testAi} disabled={aiTesting}>{aiTesting ? "Testing…" : "Test AI key"}</button>
+          <span className="muted" style={{ fontSize: 12 }}>Tests the saved key — if you just pasted a new one, Save first.</span>
+        </div>
+        {aiTest && (
+          <div className={aiTest.ok ? "muted" : "err"} style={{ fontSize: 13, marginTop: 8, color: aiTest.ok ? "var(--good)" : undefined }}>
+            {aiTest.ok ? "✓ " : "✕ "}{aiTest.detail}
+          </div>
+        )}
 
         <h3 style={{ marginTop: 24, fontSize: 15 }}>✉️ Addresses</h3>
         <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>

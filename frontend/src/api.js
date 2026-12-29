@@ -57,6 +57,7 @@ export const api = {
   createCampaign: (payload) => req("/campaigns", { method: "POST", body: payload }),
   previewCampaign: (payload) => req("/campaigns/preview", { method: "POST", body: payload }),
   aiCommand: (payload) => req("/ai/command", { method: "POST", body: payload }),
+  testAi: () => req("/ai/test", { method: "POST" }),
   dnsCheck: (payload) => req("/deliverability/dns", { method: "POST", body: payload }),
   spamCheck: (payload) => req("/deliverability/spam", { method: "POST", body: payload }),
   listCheck: (payload) => req("/deliverability/list", { method: "POST", body: payload }),

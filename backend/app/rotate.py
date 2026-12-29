@@ -119,6 +119,49 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
         return None
 
 
+def ai_diagnostics(ai: dict) -> tuple[bool, str]:
+    """Powers the dashboard's 'Test AI key' button — makes one real call and reports
+    the actual reason it failed, instead of silently falling back to Stable."""
+    if not ai.get("enabled"):
+        return False, "AI is turned off. Flip 'AI enabled' on and save first."
+    if not ai.get("key"):
+        return False, "No AI key saved. Paste your Anthropic key (sk-ant-…) and save."
+    try:
+        resp = requests.post(
+            ANTHROPIC_URL,
+            headers={
+                "x-api-key": ai["key"],
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": ai["model"],
+                "max_tokens": 16,
+                "messages": [{"role": "user", "content": "Reply with the single word: OK"}],
+            },
+            timeout=30,
+        )
+        if resp.status_code == 200:
+            return True, f"Connected — {ai['model']} is responding. Rotate mode is ready. 🚀"
+        # Surface Anthropic's own error message so the cause is obvious.
+        try:
+            msg = resp.json().get("error", {}).get("message", "")
+        except Exception:  # noqa: BLE001
+            msg = (resp.text or "")[:200]
+        hint = ""
+        if resp.status_code == 401:
+            hint = " — the key is wrong or revoked. Create a fresh key in the Anthropic Console."
+        elif resp.status_code == 400 and "credit" in msg.lower():
+            hint = " — your Anthropic account has no credits. Add billing in the Console."
+        elif resp.status_code == 404:
+            hint = f" — the model '{ai['model']}' isn't available on this key. Try 'claude-haiku-5-5'."
+        elif resp.status_code == 429:
+            hint = " — rate limited. Wait a moment and try again."
+        return False, f"HTTP {resp.status_code}: {msg}{hint}"
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Couldn't reach the AI API: {type(exc).__name__}: {exc}"
+
+
 def _parse_json(text: str):
     if not text:
         return None

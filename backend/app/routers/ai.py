@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import User
-from ..schemas import CommandIn, CommandOut
+from ..schemas import CommandIn, CommandOut, SmtpTestOut
 from ..security import current_user
-from ..rotate import resolve_ai, _call_ai, _parse_json
+from ..rotate import resolve_ai, _call_ai, _parse_json, ai_diagnostics
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -22,6 +22,12 @@ SYSTEM = (
     "null), audience_note (who they said to send to, in a few words, or null). Write real, "
     "usable copy — not placeholders. No text outside the JSON."
 )
+
+
+@router.post("/test", response_model=SmtpTestOut)
+def test_ai(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ok, detail = ai_diagnostics(resolve_ai(db, user.id))
+    return SmtpTestOut(ok=ok, detail=detail)
 
 
 @router.post("/command", response_model=CommandOut)
