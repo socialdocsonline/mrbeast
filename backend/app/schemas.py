@@ -53,6 +53,9 @@ class SmtpSettingsIn(BaseModel):
     footer_text: str = ""
     public_url: str = ""
     track_default: bool = False
+    reply_to: str = ""
+    bcc: str = ""
+    list_unsubscribe: bool = True
 
 
 class SmtpSettingsOut(BaseModel):
@@ -74,6 +77,14 @@ class SmtpSettingsOut(BaseModel):
     public_url: str
     track_default: bool
     webhook_url: str
+    reply_to: str
+    bcc: str
+    list_unsubscribe: bool
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class TemplateIn(BaseModel):

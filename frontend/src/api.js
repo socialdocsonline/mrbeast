@@ -33,6 +33,11 @@ export const api = {
   register: (email, password) => req("/auth/register", { method: "POST", body: { email, password }, auth: false }),
   login: (email, password, totp_code) =>
     req("/auth/login", { method: "POST", body: { email, password, totp_code }, auth: false }),
+  me: () => req("/auth/me"),
+  setup2fa: () => req("/auth/2fa/setup", { method: "POST" }),
+  enable2fa: (code) => req("/auth/2fa/enable", { method: "POST", body: { code } }),
+  disable2fa: () => req("/auth/2fa/disable", { method: "POST" }),
+  changePassword: (payload) => req("/auth/password", { method: "POST", body: payload }),
   smtpTest: () => req("/smtp/test", { method: "POST" }),
   testSend: (payload) => req("/smtp/test-send", { method: "POST", body: payload }),
   getSettings: () => req("/smtp/settings"),

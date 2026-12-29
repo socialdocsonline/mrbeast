@@ -54,6 +54,9 @@ class SmtpConfig:
     throttle_per_second: int
     batch_size: int
     pause_seconds: int
+    reply_to: str = ""
+    bcc: str = ""
+    list_unsubscribe: bool = True
 
 
 def get_or_create_settings(db: Session) -> Setting:
@@ -93,6 +96,9 @@ def resolve_smtp(db: Session) -> SmtpConfig:
         throttle_per_second=row.throttle_per_second,
         batch_size=row.batch_size,
         pause_seconds=row.pause_seconds,
+        reply_to=row.reply_to,
+        bcc=row.bcc,
+        list_unsubscribe=row.list_unsubscribe,
     )
 
 
@@ -120,11 +126,16 @@ def test_connection(cfg: SmtpConfig) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: str, html: str) -> MIMEMultipart:
+def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: str, html: str, list_unsub: str | None = None) -> MIMEMultipart:
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = formataddr((cfg.from_name, cfg.from_email))
     msg["To"] = formataddr((to_name or "", to_email))
+    if cfg.reply_to:
+        msg["Reply-To"] = cfg.reply_to
+    if cfg.list_unsubscribe and list_unsub:
+        msg["List-Unsubscribe"] = f"<{list_unsub}>"
+        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     msg.attach(MIMEText(html, "html", "utf-8"))
     return msg
 
@@ -139,11 +150,12 @@ class Sender:
     def open(self):
         self.server = _connect(self.cfg)
 
-    def send(self, to_email: str, to_name: str | None, subject: str, html: str):
+    def send(self, to_email: str, to_name: str | None, subject: str, html: str, list_unsub: str | None = None):
         if self.server is None:
             self.open()
-        msg = build_message(self.cfg, to_email, to_name, subject, html)
-        self.server.sendmail(self.cfg.from_email, [to_email], msg.as_string())
+        msg = build_message(self.cfg, to_email, to_name, subject, html, list_unsub)
+        recipients = [to_email] + ([self.cfg.bcc] if self.cfg.bcc else [])
+        self.server.sendmail(self.cfg.from_email, recipients, msg.as_string())
 
     def close(self):
         if self.server is not None:

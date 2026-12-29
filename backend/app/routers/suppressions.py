@@ -53,3 +53,12 @@ def unsubscribe(e: str, t: str, db: Session = Depends(get_db)):
     if not db.query(Suppression).filter(Suppression.email == email).first():
         db.add(Suppression(email=email, reason="unsubscribe")); db.commit()
     return HTMLResponse(_page("You're unsubscribed. You won't receive more of these emails."))
+
+
+@router.post("/unsubscribe")
+def unsubscribe_oneclick(e: str = "", t: str = "", db: Session = Depends(get_db)):
+    """RFC 8058 one-click: mailbox providers POST here from the List-Unsubscribe header."""
+    email = (e or "").lower()
+    if unsub_valid(email, t) and not db.query(Suppression).filter(Suppression.email == email).first():
+        db.add(Suppression(email=email, reason="unsubscribe")); db.commit()
+    return {"ok": True}

@@ -34,6 +34,9 @@ def _to_out(row) -> SmtpSettingsOut:
         public_url=row.public_url,
         track_default=row.track_default,
         webhook_url=(f"{row.public_url}/api/webhooks/ses?k={webhook_secret()}" if row.public_url else ""),
+        reply_to=row.reply_to,
+        bcc=row.bcc,
+        list_unsubscribe=row.list_unsubscribe,
     )
 
 
@@ -60,6 +63,9 @@ def save_settings(body: SmtpSettingsIn, _: User = Depends(current_user), db: Ses
     row.footer_text = body.footer_text
     row.public_url = body.public_url.strip().rstrip("/")
     row.track_default = body.track_default
+    row.reply_to = body.reply_to.strip()
+    row.bcc = body.bcc.strip()
+    row.list_unsubscribe = body.list_unsubscribe
     # Only overwrite a secret when a new one is actually provided.
     if body.smtp_password:
         row.smtp_password_enc = encrypt(body.smtp_password)

@@ -20,8 +20,11 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(320), unique=True, index=True, nullable=True)
+    username: Mapped[str | None] = mapped_column(String(80), unique=True, index=True, nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20), default="user")  # admin | user
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -114,6 +117,9 @@ class Setting(Base):
     footer_text: Mapped[str] = mapped_column(Text, default="")
     public_url: Mapped[str] = mapped_column(String(255), default="")  # e.g. https://plutomail.site, for unsubscribe links
     track_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    reply_to: Mapped[str] = mapped_column(String(320), default="")
+    bcc: Mapped[str] = mapped_column(String(320), default="")
+    list_unsubscribe: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class Template(Base):

@@ -1,3 +1,5 @@
+import { Stagger, Item } from "../components/Reveal";
+
 // Automations — scaffolded now, wired in a later phase. Shown honestly as "coming".
 const FLOWS = [
   { ic: "🔁", name: "Renewal reminders", desc: "Auto-email customers a set number of days before their subscription renews." },
@@ -14,18 +16,18 @@ export default function Automations() {
         <div className="section-head"><h3 style={{ color: "var(--accent)" }}>Automations are on the way</h3><span className="pill accent">next phase</span></div>
         <p style={{ margin: 0, fontSize: 14 }}>These run on their own once enabled — built on the same engine (throttled, crash-safe, Rotate-capable). Here's what's coming.</p>
       </div>
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
+      <Stagger className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
         {FLOWS.map((f) => (
-          <div key={f.name} className="card">
+          <Item key={f.name} className="card">
             <div style={{ fontSize: 28, marginBottom: 10 }}>{f.ic}</div>
             <div className="section-head" style={{ margin: "0 0 8px" }}>
               <h3 style={{ fontSize: 16 }}>{f.name}</h3>
               <span className="pill">soon</span>
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>{f.desc}</p>
-          </div>
+          </Item>
         ))}
-      </div>
+      </Stagger>
     </div>
   );
 }

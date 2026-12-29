@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import BarChart from "../components/BarChart";
 import CountUp from "../components/CountUp";
+import { Stagger, Item } from "../components/Reveal";
 
 export default function Reports() {
   const [rows, setRows] = useState([]);
@@ -27,27 +28,29 @@ export default function Reports() {
 
   return (
     <div className="grid" style={{ gap: 20 }}>
-      <div className="grid stats">
+      <Stagger className="grid stats">
         {cards.map((c) => (
-          <div key={c.label} className="card stat">
+          <Item key={c.label} className="card stat">
             <div className="label">{c.label}</div>
             <div className="value"><CountUp value={c.value} />{c.suffix || ""}</div>
-          </div>
+          </Item>
         ))}
-      </div>
+      </Stagger>
 
-      <div className="card">
-        <div className="section-head"><h3>Delivered by campaign</h3></div>
-        {byCampaign.length ? <BarChart data={byCampaign} format={(v) => `${v.toLocaleString()} delivered`} />
-          : <div className="empty">Run a campaign to see reports.</div>}
-      </div>
+      <Stagger className="grid" style={{ gap: 20 }}>
+        <Item className="card">
+          <div className="section-head"><h3>📊 Delivered by campaign</h3></div>
+          {byCampaign.length ? <BarChart data={byCampaign} format={(v) => `${v.toLocaleString()} delivered`} />
+            : <div className="empty">Run a campaign to see reports.</div>}
+        </Item>
 
-      <div className="card">
-        <div className="section-head"><h3>📈 Open &amp; click tracking</h3><span className="pill ok">live</span></div>
-        <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>
-          Turn on “Track opens &amp; clicks” in Compose (or set it as default in Settings) and these rates fill in per campaign.
-        </p>
-      </div>
+        <Item className="card">
+          <div className="section-head"><h3>📈 Open &amp; click tracking</h3><span className="pill ok">live</span></div>
+          <p className="muted" style={{ marginTop: 0, fontSize: 14 }}>
+            Turn on “Track opens &amp; clicks” in Compose (or set it as default in Settings) and these rates fill in per campaign.
+          </p>
+        </Item>
+      </Stagger>
     </div>
   );
 }

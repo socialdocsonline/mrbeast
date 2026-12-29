@@ -98,9 +98,10 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
             body = _track(body, campaign.id, r.email, srow.public_url)
         body = _footer(body, r.email, srow)
 
+        list_unsub = f"{srow.public_url}/api/unsubscribe?e={quote(r.email)}&t={unsub_token(r.email)}" if srow.public_url else None
         try:
             if not campaign.dry_run:
-                sender.send(r.email, r.name, subject, body)
+                sender.send(r.email, r.name, subject, body, list_unsub)
             r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
         except Exception as exc:  # noqa: BLE001
             r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1

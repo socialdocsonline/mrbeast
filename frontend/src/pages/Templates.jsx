@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { Stagger, Item } from "../components/Reveal";
 
 export default function Templates({ go }) {
   const [rows, setRows] = useState([]);
@@ -22,9 +23,9 @@ export default function Templates({ go }) {
   }
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
+    <Stagger className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
       {rows.map((t) => (
-        <div key={t.id} className="card">
+        <Item key={t.id} className="card">
           <div className="section-head"><h3 style={{ fontSize: 16 }}>{t.name}</h3></div>
           <div className="muted" style={{ fontSize: 13, marginBottom: 10 }}>{t.subject || "No subject"}</div>
           <div className="card" style={{ background: "var(--surface-2)", maxHeight: 120, overflow: "hidden", fontSize: 12.5, padding: 12 }}
@@ -32,8 +33,8 @@ export default function Templates({ go }) {
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn ghost sm" onClick={() => remove(t.id)}>Delete</button>
           </div>
-        </div>
+        </Item>
       ))}
-    </div>
+    </Stagger>
   );
 }
