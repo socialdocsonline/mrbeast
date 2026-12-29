@@ -104,7 +104,7 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
             },
             json={
                 "model": ai["model"],
-                "max_tokens": 1500,
+                "max_tokens": 3000,
                 "temperature": 0.8,
                 "system": system,
                 "messages": [{"role": "user", "content": user}],
@@ -181,9 +181,31 @@ SYSTEM = (
     "action identical. CRITICAL: the text contains opaque tokens like [[LOCK0]], "
     "[[LOCK3]]. Keep every token EXACTLY as written, each exactly once, never alter, "
     "translate, duplicate or drop one — they hold locked links, prices and dates. Do "
-    "not invent facts, prices or dates. Return ONLY a JSON object: "
-    '{"subject": "...", "html": "..."} with a complete HTML email body. No prose outside the JSON.'
+    "not invent facts, prices or dates.\n\n"
+    "Output EXACTLY in this format and nothing else (no code fences, no commentary):\n"
+    "===SUBJECT===\n"
+    "the personalized subject line on a single line\n"
+    "===HTML===\n"
+    "the full personalized HTML email body\n"
+    "===END==="
 )
+
+
+def _parse_rotate(text: str):
+    """Delimiter-based parse — robust to the quotes and braces that HTML is full of
+    (JSON parsing of an HTML payload fails constantly; this does not)."""
+    if not text or "===SUBJECT===" not in text or "===HTML===" not in text:
+        return None
+    try:
+        after = text.split("===SUBJECT===", 1)[1]
+        subject, rest = after.split("===HTML===", 1)
+        html = rest.split("===END===", 1)[0]
+    except (IndexError, ValueError):
+        return None
+    subject, html = subject.strip(), html.strip()
+    if not subject or not html:
+        return None
+    return subject, html
 
 
 def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
@@ -194,12 +216,12 @@ def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
         f"Recipient — {who}.\n\n"
         f"Master subject: {subject}\n\n"
         f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
-        "Rewrite and restyle it personally for this recipient. Return the JSON only."
+        "Rewrite and restyle it personally for this recipient, in the required format."
     )
-    data = _parse_json(_call_ai(ai, SYSTEM, user))
-    if not data or "subject" not in data or "html" not in data:
+    parsed = _parse_rotate(_call_ai(ai, SYSTEM, user))
+    if not parsed:
         return None
-    new_html = str(data["html"])
+    new_subject, new_html = parsed
     if not validate(new_html, tokens):
         return None
-    return str(data["subject"]), restore(new_html, tokens)
+    return new_subject, restore(new_html, tokens)
