@@ -128,6 +128,10 @@ class TemplateIn(BaseModel):
     name: str
     subject: str = ""
     html_body: str = ""
+    mode: str = "stable"
+    subject_b: str = ""
+    ab_test: bool = False
+    ab_percent: int = 20
 
 
 class TemplateOut(BaseModel):
@@ -135,6 +139,10 @@ class TemplateOut(BaseModel):
     name: str
     subject: str
     html_body: str
+    mode: str = "stable"
+    subject_b: str = ""
+    ab_test: bool = False
+    ab_percent: int = 20
 
     class Config:
         from_attributes = True

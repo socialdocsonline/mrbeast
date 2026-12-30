@@ -133,6 +133,10 @@ class Template(Base):
     name: Mapped[str] = mapped_column(String(200))
     subject: Mapped[str] = mapped_column(String(500), default="")
     html_body: Mapped[str] = mapped_column(Text, default="")
+    mode: Mapped[str] = mapped_column(String(20), default="stable")
+    subject_b: Mapped[str] = mapped_column(String(500), default="")
+    ab_test: Mapped[bool] = mapped_column(Boolean, default=False)
+    ab_percent: Mapped[int] = mapped_column(Integer, default=20)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

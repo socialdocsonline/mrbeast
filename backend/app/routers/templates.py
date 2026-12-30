@@ -17,7 +17,10 @@ def list_templates(user: User = Depends(current_user), db: Session = Depends(get
 
 @router.post("", response_model=TemplateOut)
 def create_template(body: TemplateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    t = Template(user_id=user.id, name=body.name, subject=body.subject, html_body=body.html_body)
+    t = Template(
+        user_id=user.id, name=body.name, subject=body.subject, html_body=body.html_body,
+        mode=body.mode, subject_b=body.subject_b, ab_test=body.ab_test, ab_percent=body.ab_percent,
+    )
     db.add(t); db.commit(); db.refresh(t)
     return t
 

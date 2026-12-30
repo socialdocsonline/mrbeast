@@ -73,13 +73,25 @@ export default function Compose({ draft, setDraft }) {
 
   const loadTemplate = (id) => {
     const t = templates.find((x) => String(x.id) === String(id));
-    if (t) { setName(t.name); setSubject(t.subject); setHtml(t.html_body); }
+    if (!t) return;
+    setName(t.name);
+    setSubject(t.subject);
+    setHtml(t.html_body);
+    if (t.mode) setMode(t.mode);
+    setSubjectB(t.subject_b || "");
+    setAbOn(!!t.ab_test);
+    if (t.ab_percent) setAbPercent(t.ab_percent);
   };
 
   const saveTemplate = async () => {
     try {
-      await api.saveTemplate({ name: name || subject || "Untitled template", subject, html_body: html });
+      await api.saveTemplate({
+        name: name || subject || "Untitled template",
+        subject, html_body: html,
+        mode, subject_b: subjectB, ab_test: abOn, ab_percent: Number(abPercent),
+      });
       setTemplates(await api.listTemplates());
+      setErr("");
     } catch (e) { setErr(e.message); }
   };
 
