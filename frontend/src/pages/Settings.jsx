@@ -76,6 +76,14 @@ export default function Settings() {
         <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <div><label>Model</label><input value={f.ai_model} onChange={(e) => set("ai_model", e.target.value)} placeholder="claude-haiku-5-5" /></div>
           <div><label>Anthropic API key {hasAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label><input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder={hasAiKey ? "stored" : "sk-ant-..."} /></div>
+          <div>
+            <label>Speed — AI writers at once ({f.ai_concurrency || 10})</label>
+            <input type="number" min="1" max="32" value={f.ai_concurrency ?? 10}
+              onChange={(e) => set("ai_concurrency", Number(e.target.value))} />
+            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+              Higher = faster for big lists (e.g. 20 for 8,000). Limited by your Anthropic rate tier.
+            </div>
+          </div>
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={testAi} disabled={aiTesting}>{aiTesting ? "Testing…" : "Test AI key"}</button>

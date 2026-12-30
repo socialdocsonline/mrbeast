@@ -48,6 +48,7 @@ class SmtpSettingsIn(BaseModel):
     pause_seconds: int = 10
     ai_enabled: bool = False
     ai_model: str = "claude-haiku-5-5"
+    ai_concurrency: int = 10
     ai_api_key: str | None = None  # blank/omitted = keep the stored one
     append_unsubscribe: bool = True
     footer_text: str = ""
@@ -71,6 +72,7 @@ class SmtpSettingsOut(BaseModel):
     has_password: bool
     ai_enabled: bool
     ai_model: str
+    ai_concurrency: int = 10
     has_ai_key: bool
     append_unsubscribe: bool
     footer_text: str

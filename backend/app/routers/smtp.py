@@ -28,6 +28,7 @@ def _to_out(row) -> SmtpSettingsOut:
         has_password=bool(row.smtp_password_enc),
         ai_enabled=row.ai_enabled,
         ai_model=row.ai_model,
+        ai_concurrency=row.ai_concurrency or 10,
         has_ai_key=bool(row.ai_api_key_enc),
         append_unsubscribe=row.append_unsubscribe,
         footer_text=row.footer_text,
@@ -59,6 +60,7 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     row.pause_seconds = max(0, body.pause_seconds)
     row.ai_enabled = body.ai_enabled
     row.ai_model = body.ai_model.strip() or "claude-haiku-5-5"
+    row.ai_concurrency = max(1, min(body.ai_concurrency, 32))
     row.append_unsubscribe = body.append_unsubscribe
     row.footer_text = body.footer_text
     row.public_url = body.public_url.strip().rstrip("/")

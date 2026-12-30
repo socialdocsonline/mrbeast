@@ -6,7 +6,9 @@ the prose around those tokens, then put the exact originals back. A validation g
 rejects any output that dropped, duplicated or mangled a token — those customers fall
 back to the Stable copy, so a broken email can never go out."""
 import json
+import random
 import re
+import time
 
 import requests
 from sqlalchemy.orm import Session
@@ -88,44 +90,58 @@ def resolve_ai(db: Session, user_id: int | None = None):
         "enabled": row.ai_enabled,
         "model": row.ai_model or "claude-haiku-5-5",
         "key": decrypt(row.ai_api_key_enc),
+        "concurrency": max(1, min(getattr(row, "ai_concurrency", 10) or 10, 32)),
     }
 
 
 def _call_ai_verbose(ai: dict, system: str, user: str):
     """Returns (text, error). text is the model's reply on success; error is a short
-    human reason on failure (so the dashboard can show WHY Rotate fell back)."""
+    human reason on failure. Retries transient rate-limit/overload (429/529/503) with
+    backoff so high concurrency over a big list stays stable instead of mass-failing."""
     if not ai.get("key"):
         return None, "No AI key saved."
-    try:
-        resp = requests.post(
-            ANTHROPIC_URL,
-            headers={
-                "x-api-key": ai["key"],
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": ai["model"],
-                "max_tokens": 3000,
-                "system": system,
-                "messages": [{"role": "user", "content": user}],
-            },
-            timeout=60,
-        )
-        if resp.status_code != 200:
+    last_detail = "unknown error"
+    for attempt in range(4):
+        try:
+            resp = requests.post(
+                ANTHROPIC_URL,
+                headers={
+                    "x-api-key": ai["key"],
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+                json={
+                    "model": ai["model"],
+                    "max_tokens": 3000,
+                    "system": system,
+                    "messages": [{"role": "user", "content": user}],
+                },
+                timeout=60,
+            )
+            if resp.status_code == 200:
+                parts = resp.json().get("content", [])
+                return "".join(p.get("text", "") for p in parts if p.get("type") == "text"), None
             try:
                 msg = resp.json().get("error", {}).get("message", "")
             except Exception:  # noqa: BLE001
                 msg = (resp.text or "")[:200]
-            detail = f"HTTP {resp.status_code}: {msg}"
-            print(f"[rotate] AI {detail}", flush=True)
-            return None, detail
-        parts = resp.json().get("content", [])
-        return "".join(p.get("text", "") for p in parts if p.get("type") == "text"), None
-    except Exception as exc:  # noqa: BLE001 — any failure => fallback to Stable
-        detail = f"{type(exc).__name__}: {exc}"
-        print(f"[rotate] AI call error: {detail}", flush=True)
-        return None, detail
+            last_detail = f"HTTP {resp.status_code}: {msg}"
+            if resp.status_code in (429, 503, 529):
+                # Respect Retry-After if present, else exponential backoff with jitter.
+                try:
+                    wait = float(resp.headers.get("retry-after", ""))
+                except (TypeError, ValueError):
+                    wait = (2 ** attempt) + random.uniform(0, 0.75)
+                print(f"[rotate] {last_detail} — retry {attempt+1}/3 in {wait:.1f}s", flush=True)
+                time.sleep(min(wait, 20))
+                continue
+            print(f"[rotate] AI {last_detail}", flush=True)
+            return None, last_detail
+        except Exception as exc:  # noqa: BLE001
+            last_detail = f"{type(exc).__name__}: {exc}"
+            print(f"[rotate] AI call error: {last_detail} — retry {attempt+1}/3", flush=True)
+            time.sleep((2 ** attempt) + random.uniform(0, 0.5))
+    return None, last_detail
 
 
 def _call_ai(ai: dict, system: str, user: str) -> str | None:
@@ -189,13 +205,21 @@ def _parse_json(text: str):
 
 
 SYSTEM = (
-    "You are an expert email copywriter and designer. You rewrite a master marketing "
-    "email so it feels written personally for one recipient: vary the wording, tone and "
-    "HTML styling (fonts, colors, layout) while keeping the meaning and the call to "
-    "action identical. CRITICAL: the text contains opaque tokens like [[LOCK0]], "
-    "[[LOCK3]]. Keep every token EXACTLY as written, each exactly once, never alter, "
-    "translate, duplicate or drop one — they hold locked links, prices and dates. Do "
-    "not invent facts, prices or dates.\n\n"
+    "You are an elite email copywriter and designer. You take ONE master email and "
+    "produce a boldly original version for a single recipient — not a light edit, a "
+    "genuine rewrite. Aim for roughly 70-80% different from the master:\n"
+    "• Rewrite almost every sentence from scratch — new wording, new sentence shapes, "
+    "new opening and sign-off. Two versions side by side should share almost no "
+    "identical sentences.\n"
+    "• Restyle the HTML heavily: different colors, fonts, spacing, button/section "
+    "styling and layout, following the STYLE DIRECTIVE you are given.\n"
+    "• Keep it clean, professional and email-safe (inline CSS, no external files). Do "
+    "NOT add junk, fake details, placeholders, or lorem text.\n\n"
+    "KEEP EXACTLY THE SAME (never change): the core message and intent, the call to "
+    "action, and every factual claim. The text contains opaque tokens like [[LOCK0]], "
+    "[[LOCK3]] holding locked links, prices and dates — reproduce each token EXACTLY, "
+    "each exactly once, never alter, translate, duplicate, drop or wrap them. Invent no "
+    "prices, dates, links or facts.\n\n"
     "Output EXACTLY in this format and nothing else (no code fences, no commentary):\n"
     "===SUBJECT===\n"
     "the personalized subject line on a single line\n"
@@ -203,6 +227,48 @@ SYSTEM = (
     "the full personalized HTML email body\n"
     "===END==="
 )
+
+# Pools that make every version diverge hard (used instead of a temperature setting,
+# which this model rejects). One of each is drawn per recipient.
+_TONES = [
+    "warm and heartfelt", "upbeat and playful", "elegant and refined",
+    "bold and energetic", "calm and reassuring", "witty and light",
+    "premium and sophisticated", "friendly and conversational",
+    "sincere and grateful", "modern and punchy",
+]
+_PALETTES = [
+    "emerald green and gold", "deep navy and silver", "burgundy and cream",
+    "forest green and warm copper", "royal purple and soft blush",
+    "charcoal and amber", "teal and coral", "classic crimson and ivory",
+    "midnight blue and champagne", "plum and rose-gold",
+]
+_LAYOUTS = [
+    "a centered rounded card", "a bold full-width header band",
+    "a clean minimal single column", "an elegant bordered panel",
+    "a modern pill-shaped button with generous whitespace",
+    "a two-tone split header with a soft divider",
+]
+
+
+def _style_seed() -> str:
+    return (
+        f"STYLE DIRECTIVE for this unique version — tone: {random.choice(_TONES)}; "
+        f"color palette: {random.choice(_PALETTES)}; layout: {random.choice(_LAYOUTS)}. "
+        "Commit fully to this style so this version looks and reads clearly different "
+        "from the original and from other versions."
+    )
+
+
+def _build_user(subject: str, masked: str, name: str | None) -> str:
+    who = f"first name: {name}" if name else "no name known; use a warm neutral greeting (no placeholder)"
+    return (
+        f"Recipient — {who}.\n\n"
+        f"{_style_seed()}\n\n"
+        f"Master subject: {subject}\n\n"
+        f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
+        "Now write a boldly rewritten, restyled version for this recipient, "
+        "~70-80% different, in the required format."
+    )
 
 
 def _strip_fences(text: str) -> str:
@@ -244,14 +310,7 @@ def _parse_rotate(text: str, fallback_subject: str):
 def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
     """Return (subject, html) personalized for one recipient, or None to fall back."""
     masked, tokens = lock(html_body)
-    who = f"first name: {name}" if name else "no name known; use a warm neutral greeting"
-    user = (
-        f"Recipient — {who}.\n\n"
-        f"Master subject: {subject}\n\n"
-        f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
-        "Rewrite and restyle it personally for this recipient, in the required format."
-    )
-    raw = _call_ai(ai, SYSTEM, user)
+    raw = _call_ai(ai, SYSTEM, _build_user(subject, masked, name))
     parsed = _parse_rotate(raw, subject)
     if not parsed:
         print(f"[rotate] parse failed; raw head: {repr((raw or '')[:160])}", flush=True)
@@ -268,14 +327,7 @@ def rotate_preview(ai: dict, subject: str, html_body: str, name: str | None):
     preview so the exact cause is visible instead of a generic message.
     Returns (result_or_None, reason_or_empty)."""
     masked, tokens = lock(html_body)
-    who = f"first name: {name}" if name else "no name known; use a warm neutral greeting"
-    user = (
-        f"Recipient — {who}.\n\n"
-        f"Master subject: {subject}\n\n"
-        f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
-        "Rewrite and restyle it personally for this recipient, in the required format."
-    )
-    raw, err = _call_ai_verbose(ai, SYSTEM, user)
+    raw, err = _call_ai_verbose(ai, SYSTEM, _build_user(subject, masked, name))
     if err:
         return None, err
     parsed = _parse_rotate(raw, subject)

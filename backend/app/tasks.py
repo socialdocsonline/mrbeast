@@ -4,6 +4,7 @@ import datetime as dt
 import re
 import time
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from .database import SessionLocal
@@ -68,56 +69,92 @@ def _interleave(recipients):
 
 
 def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
-    """Throttled, crash-safe delivery over a given recipient list."""
+    """Throttled, crash-safe delivery. AI rewriting (the slow part) runs across a thread
+    pool so a big list finishes in a fraction of the time; the SMTP send itself stays
+    sequential and paced to your limit, so deliverability is never put at risk.
+
+    Worker threads do pure work only (HTTP to the AI + string building) — they never
+    touch the DB session — so this stays thread-safe and crash-safe."""
     if not recipients:
         return
     suppressed = {s.email for s in db.query(Suppression.email).filter(Suppression.user_id == campaign.user_id).all()}
     ordered = _interleave(recipients)
-    interval = 1.0 / max(campaign.throttle_per_second, 1)
-    cooldown = defaultdict(float)
-    sent_in_batch = 0
-    next_global = time.monotonic()
 
-    for r in ordered:
-        db.refresh(campaign)
-        if campaign.status == "stopped":
-            break
-        if r.email in suppressed:
-            r.status = "skipped"; r.error = "on suppression list"; campaign.skipped += 1; db.commit()
-            continue
+    # Capture plain values so the worker threads never touch the ORM/session.
+    html_body = campaign.html_body
+    cid = campaign.id
+    uid = campaign.user_id
+    track = campaign.track
+    public_url = srow.public_url
+    mode = campaign.mode
 
-        now = time.monotonic()
-        wait = max(next_global - now, cooldown[r.provider] - now, 0.0)
-        if wait > 0:
-            time.sleep(wait)
-
-        r.status = "sending"; db.commit()
-
-        name = r.name or (name_from_email(r.email) if campaign.mode == "rotate" else None)
-        subject, body = _merge(subj_fn(r), name), _merge(campaign.html_body, name)
+    def _render(job):
+        """Pure: produce (subject, body, list_unsub) for one recipient. No DB."""
+        email, name, base_subject = job
+        subject = _merge(base_subject, name)
+        body = _merge(html_body, name)
         if use_ai:
-            gen = rotate_email(ai, subj_fn(r), campaign.html_body, name)
+            gen = rotate_email(ai, base_subject, html_body, name)
             if gen:
                 subject, body = gen
-        if campaign.track and srow.public_url:
-            body = _track(body, campaign.id, r.email, srow.public_url)
-        body = _footer(body, r.email, srow, campaign.user_id)
+        if track and public_url:
+            body = _track(body, cid, email, public_url)
+        body = _footer(body, email, srow, uid)
+        list_unsub = _unsub_link(srow, email, uid) if public_url else None
+        return subject, body, list_unsub
 
-        list_unsub = _unsub_link(srow, r.email, campaign.user_id) if srow.public_url else None
+    # Mark suppressed up front; build the (recipient, job) worklist.
+    todo = []
+    for r in ordered:
+        if r.email in suppressed:
+            r.status = "skipped"; r.error = "on suppression list"; campaign.skipped += 1
+            continue
+        name = r.name or (name_from_email(r.email) if mode == "rotate" else None)
+        todo.append((r, (r.email, name, subj_fn(r))))
+    db.commit()
+    if not todo:
+        return
+
+    interval = 1.0 / max(campaign.throttle_per_second, 1)
+    cooldown = defaultdict(float)
+    next_global = time.monotonic()
+    sent_in_batch = 0
+    workers = max(1, min(ai.get("concurrency", 10) if use_ai else 1, 32))
+
+    executor = ThreadPoolExecutor(max_workers=workers)
+    try:
+        # map yields in order while workers render ahead; sending stays paced below.
+        rendered = executor.map(_render, [job for _, job in todo])
+        for (r, _job), (subject, body, list_unsub) in zip(todo, rendered):
+            db.refresh(campaign)
+            if campaign.status == "stopped":
+                break
+
+            now = time.monotonic()
+            wait = max(next_global - now, cooldown[r.provider] - now, 0.0)
+            if wait > 0:
+                time.sleep(wait)
+
+            r.status = "sending"; db.commit()
+            try:
+                if not campaign.dry_run:
+                    sender.send(r.email, r.name, subject, body, list_unsub)
+                r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
+            except Exception as exc:  # noqa: BLE001
+                r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1
+                sender.close(); cooldown[r.provider] = time.monotonic() + 5.0
+            db.commit()
+
+            next_global = time.monotonic() + interval
+            sent_in_batch += 1
+            if sent_in_batch >= campaign.batch_size:
+                sent_in_batch = 0
+                time.sleep(campaign.pause_seconds)
+    finally:
         try:
-            if not campaign.dry_run:
-                sender.send(r.email, r.name, subject, body, list_unsub)
-            r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
-        except Exception as exc:  # noqa: BLE001
-            r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1
-            sender.close(); cooldown[r.provider] = time.monotonic() + 5.0
-        db.commit()
-
-        next_global = time.monotonic() + interval
-        sent_in_batch += 1
-        if sent_in_batch >= campaign.batch_size:
-            sent_in_batch = 0
-            time.sleep(campaign.pause_seconds)
+            executor.shutdown(wait=False, cancel_futures=True)
+        except TypeError:  # Python < 3.9
+            executor.shutdown(wait=False)
 
 
 def send_campaign(campaign_id: int) -> None:
