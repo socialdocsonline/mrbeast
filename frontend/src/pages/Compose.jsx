@@ -317,7 +317,7 @@ export default function Compose({ draft, setDraft }) {
         </div>
 
         {/* Attachment (optional) */}
-        <label style={{ marginTop: 16 }}>Attachment <span style={{ color: "var(--muted)" }}>— optional, max 10MB. For big files, host it and link in the letter instead.</span></label>
+        <label style={{ marginTop: 16 }}>Attachment <span style={{ color: "var(--muted)" }}>— optional, max 50MB (note: your SMTP provider may reject big files — SES ~25–30MB, Gmail 25MB; host + link for large files).</span></label>
         <div className="row" style={{ marginBottom: 4 }}>
           <label className="btn ghost" style={{ cursor: "pointer", margin: 0 }}>
             {attachFile ? "Change file" : "Attach a file"}
@@ -332,8 +332,8 @@ export default function Compose({ draft, setDraft }) {
             </>
           )}
         </div>
-        {attachFile && attachFile.size > 10 * 1024 * 1024 && (
-          <div className="err">That file is over 10MB — host it and link instead.</div>
+        {attachFile && attachFile.size > 50 * 1024 * 1024 && (
+          <div className="err">That file is over 50MB — host it and link instead.</div>
         )}
 
         {/* Test send */}

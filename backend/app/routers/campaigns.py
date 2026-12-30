@@ -101,8 +101,8 @@ async def upload_attachment(campaign_id: int, file: UploadFile = File(...),
     bulk blast hurt deliverability and hit the 10MB message limit; use a link instead."""
     campaign = _owned(db, campaign_id, user)
     data = await file.read()
-    if len(data) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Attachment too large (max 10MB). For big files, host it and put a link in the letter.")
+    if len(data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Attachment too large (max 50MB). For big files, host it and put a link in the letter.")
     campaign.attachment_name = (file.filename or "attachment")[:255]
     campaign.attachment_type = (file.content_type or "application/octet-stream")[:120]
     campaign.attachment_data = data
