@@ -86,41 +86,69 @@ def resolve_ai(db: Session, user_id: int | None = None):
     row = db.query(Setting).filter(Setting.user_id == user_id).first()
     if row is None:
         return {"enabled": False, "model": "claude-haiku-5-5", "key": ""}
+    provider = getattr(row, "ai_provider", "anthropic") or "anthropic"
     return {
         "enabled": row.ai_enabled,
-        "model": row.ai_model or "claude-haiku-5-5",
+        "provider": provider,
+        "model": row.ai_model or _default_model(provider),
         "key": decrypt(row.ai_api_key_enc),
         "concurrency": max(1, min(getattr(row, "ai_concurrency", 10) or 10, 32)),
     }
 
 
+def _default_model(provider: str) -> str:
+    return {"openai": "gpt-4o-mini", "gemini": "gemini-1.5-flash"}.get(provider, "claude-haiku-5-5")
+
+
+def _build_request(provider: str, key: str, model: str, system: str, user: str):
+    """(url, headers, json_body, extract_fn) for the chosen provider, so the rest of the
+    engine is provider-agnostic. Each provider enforces its own content policies."""
+    if provider == "openai":
+        return (
+            "https://api.openai.com/v1/chat/completions",
+            {"Authorization": f"Bearer {key}", "content-type": "application/json"},
+            {"model": model, "max_tokens": 3000,
+             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
+            lambda d: ((d.get("choices") or [{}])[0].get("message", {}) or {}).get("content", "") or "",
+        )
+    if provider == "gemini":
+        def _gex(d):
+            cands = d.get("candidates") or []
+            if not cands:
+                return ""
+            parts = (cands[0].get("content") or {}).get("parts") or []
+            return "".join(p.get("text", "") for p in parts)
+        return (
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
+            {"content-type": "application/json"},
+            {"system_instruction": {"parts": [{"text": system}]},
+             "contents": [{"role": "user", "parts": [{"text": user}]}],
+             "generationConfig": {"maxOutputTokens": 3000}},
+            _gex,
+        )
+    return (
+        ANTHROPIC_URL,
+        {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        {"model": model, "max_tokens": 3000, "system": system,
+         "messages": [{"role": "user", "content": user}]},
+        lambda d: "".join(p.get("text", "") for p in d.get("content", []) if p.get("type") == "text"),
+    )
+
+
 def _call_ai_verbose(ai: dict, system: str, user: str):
-    """Returns (text, error). text is the model's reply on success; error is a short
-    human reason on failure. Retries transient rate-limit/overload (429/529/503) with
-    backoff so high concurrency over a big list stays stable instead of mass-failing."""
+    """Returns (text, error). Works across Anthropic / OpenAI / Gemini. Retries transient
+    rate-limit/overload (429/503/529) with backoff so high concurrency stays stable."""
     if not ai.get("key"):
         return None, "No AI key saved."
+    provider = ai.get("provider", "anthropic")
+    model = ai.get("model") or _default_model(provider)
+    url, headers, body, extract = _build_request(provider, ai["key"], model, system, user)
     last_detail = "unknown error"
     for attempt in range(4):
         try:
-            resp = requests.post(
-                ANTHROPIC_URL,
-                headers={
-                    "x-api-key": ai["key"],
-                    "anthropic-version": "2023-06-01",
-                    "content-type": "application/json",
-                },
-                json={
-                    "model": ai["model"],
-                    "max_tokens": 3000,
-                    "system": system,
-                    "messages": [{"role": "user", "content": user}],
-                },
-                timeout=60,
-            )
+            resp = requests.post(url, headers=headers, json=body, timeout=60)
             if resp.status_code == 200:
-                parts = resp.json().get("content", [])
-                return "".join(p.get("text", "") for p in parts if p.get("type") == "text"), None
+                return (extract(resp.json()) or ""), None
             try:
                 msg = resp.json().get("error", {}).get("message", "")
             except Exception:  # noqa: BLE001
@@ -150,46 +178,26 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
 
 
 def ai_diagnostics(ai: dict) -> tuple[bool, str]:
-    """Powers the dashboard's 'Test AI key' button — makes one real call and reports
-    the actual reason it failed, instead of silently falling back to Stable."""
+    """Powers the dashboard's 'Test AI key' button — makes one real call and reports the
+    actual reason it failed. Works for whichever provider is selected."""
     if not ai.get("enabled"):
         return False, "AI is turned off. Flip 'AI enabled' on and save first."
     if not ai.get("key"):
-        return False, "No AI key saved. Paste your Anthropic key (sk-ant-…) and save."
-    try:
-        resp = requests.post(
-            ANTHROPIC_URL,
-            headers={
-                "x-api-key": ai["key"],
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-            json={
-                "model": ai["model"],
-                "max_tokens": 16,
-                "messages": [{"role": "user", "content": "Reply with the single word: OK"}],
-            },
-            timeout=30,
-        )
-        if resp.status_code == 200:
-            return True, f"Connected — {ai['model']} is responding. Rotate mode is ready. 🚀"
-        # Surface Anthropic's own error message so the cause is obvious.
-        try:
-            msg = resp.json().get("error", {}).get("message", "")
-        except Exception:  # noqa: BLE001
-            msg = (resp.text or "")[:200]
-        hint = ""
-        if resp.status_code == 401:
-            hint = " — the key is wrong or revoked. Create a fresh key in the Anthropic Console."
-        elif resp.status_code == 400 and "credit" in msg.lower():
-            hint = " — your Anthropic account has no credits. Add billing in the Console."
-        elif resp.status_code == 404:
-            hint = f" — the model '{ai['model']}' isn't available on this key. Try 'claude-haiku-5-5'."
-        elif resp.status_code == 429:
-            hint = " — rate limited. Wait a moment and try again."
-        return False, f"HTTP {resp.status_code}: {msg}{hint}"
-    except Exception as exc:  # noqa: BLE001
-        return False, f"Couldn't reach the AI API: {type(exc).__name__}: {exc}"
+        return False, "No AI key saved. Paste your API key for the selected provider and save."
+    provider = ai.get("provider", "anthropic")
+    model = ai.get("model") or _default_model(provider)
+    text, err = _call_ai_verbose(ai, "You are a connectivity check.", "Reply with the single word: OK")
+    if err is None:
+        return True, f"Connected — {provider} ({model}) is responding. Rotate mode is ready. 🚀"
+    low = err.lower()
+    hint = ""
+    if "401" in err or "api key" in low or "unauthorized" in low or "api_key" in low:
+        hint = " — the key looks wrong or revoked for this provider."
+    elif "credit" in low or "quota" in low or "billing" in low:
+        hint = " — this account has no credits/quota. Add billing in the provider's console."
+    elif "404" in err or "model" in low:
+        hint = f" — the model '{model}' may not be valid for {provider}."
+    return False, f"{err}{hint}"
 
 
 _SUBJECT_SYSTEM = (

@@ -38,6 +38,7 @@ def _to_out(row) -> SmtpSettingsOut:
         pause_seconds=row.pause_seconds,
         has_password=bool(row.smtp_password_enc),
         ai_enabled=row.ai_enabled,
+        ai_provider=getattr(row, "ai_provider", "anthropic") or "anthropic",
         ai_model=row.ai_model,
         ai_concurrency=row.ai_concurrency or 10,
         has_ai_key=bool(row.ai_api_key_enc),
@@ -70,7 +71,8 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     row.batch_size = max(1, body.batch_size)
     row.pause_seconds = max(0, body.pause_seconds)
     row.ai_enabled = body.ai_enabled
-    row.ai_model = body.ai_model.strip() or "claude-haiku-5-5"
+    row.ai_provider = body.ai_provider if body.ai_provider in ("anthropic", "openai", "gemini") else "anthropic"
+    row.ai_model = body.ai_model.strip()
     row.ai_concurrency = max(1, min(body.ai_concurrency, 32))
     row.append_unsubscribe = body.append_unsubscribe
     row.footer_text = body.footer_text

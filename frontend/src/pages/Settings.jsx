@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
+const DEFMODEL = { anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini", gemini: "gemini-1.5-flash" };
+const PROVIDER_LABEL = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini" };
+const KEY_HINT = { anthropic: "sk-ant-...", openai: "sk-...", gemini: "AIza..." };
+
 export default function Settings() {
   const [f, setF] = useState(null);
   const [aiKey, setAiKey] = useState("");
@@ -74,16 +78,34 @@ export default function Settings() {
           Enable Rotate mode (AI writes a personal email per customer)
         </label>
         <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <div><label>Model</label><input value={f.ai_model} onChange={(e) => set("ai_model", e.target.value)} placeholder="claude-haiku-5-5" /></div>
-          <div><label>Anthropic API key {hasAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label><input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder={hasAiKey ? "stored" : "sk-ant-..."} /></div>
+          <div>
+            <label>AI provider</label>
+            <select value={f.ai_provider || "anthropic"}
+              onChange={(e) => setF({ ...f, ai_provider: e.target.value, ai_model: DEFMODEL[e.target.value] })}>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai">OpenAI (ChatGPT)</option>
+              <option value="gemini">Google (Gemini)</option>
+            </select>
+          </div>
+          <div>
+            <label>Model</label>
+            <input value={f.ai_model} onChange={(e) => set("ai_model", e.target.value)} placeholder={DEFMODEL[f.ai_provider || "anthropic"]} />
+          </div>
+          <div>
+            <label>{PROVIDER_LABEL[f.ai_provider || "anthropic"]} API key {hasAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label>
+            <input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder={hasAiKey ? "stored" : KEY_HINT[f.ai_provider || "anthropic"]} />
+          </div>
           <div>
             <label>Speed — AI writers at once ({f.ai_concurrency || 10})</label>
             <input type="number" min="1" max="32" value={f.ai_concurrency ?? 10}
               onChange={(e) => set("ai_concurrency", Number(e.target.value))} />
             <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-              Higher = faster for big lists (e.g. 20 for 8,000). Limited by your Anthropic rate tier.
+              Higher = faster for big lists (e.g. 20 for 8,000). Limited by your provider's rate tier.
             </div>
           </div>
+        </div>
+        <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+          Switching provider? Paste that provider's API key above and Save. Keys: Anthropic console.anthropic.com · OpenAI platform.openai.com · Gemini aistudio.google.com
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={testAi} disabled={aiTesting}>{aiTesting ? "Testing…" : "Test AI key"}</button>
