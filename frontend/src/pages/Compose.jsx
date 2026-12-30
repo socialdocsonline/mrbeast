@@ -38,6 +38,10 @@ export default function Compose({ draft, setDraft }) {
   const [testEmail, setTestEmail] = useState("");
   const [testMsg, setTestMsg] = useState(null);
   const [aiNote, setAiNote] = useState("");
+  const [subjectOpts, setSubjectOpts] = useState([]);
+  const [genBusy, setGenBusy] = useState(false);
+  const [polish, setPolish] = useState(null);
+  const [polishBusy, setPolishBusy] = useState(false);
 
   useEffect(() => { api.listTemplates().then(setTemplates).catch(() => {}); }, []);
 
@@ -93,6 +97,20 @@ export default function Compose({ draft, setDraft }) {
       setTemplates(await api.listTemplates());
       setErr("");
     } catch (e) { setErr(e.message); }
+  };
+
+  const genSubjects = async () => {
+    setGenBusy(true); setErr("");
+    try {
+      const r = await api.aiSubjects({ subject, html_body: html });
+      if (r.ok) setSubjectOpts(r.subjects); else setErr(r.detail);
+    } catch (e) { setErr(e.message); } finally { setGenBusy(false); }
+  };
+
+  const runPolish = async () => {
+    setPolishBusy(true); setErr(""); setPolish(null);
+    try { setPolish(await api.aiPolish({ subject, html_body: html })); }
+    catch (e) { setErr(e.message); } finally { setPolishBusy(false); }
   };
 
   const sendTest = async () => {
@@ -185,6 +203,25 @@ export default function Compose({ draft, setDraft }) {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="January renewal reminder" />
         <label>Subject</label>
         <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="A quick note for the new year" />
+        <div className="row" style={{ marginTop: 6 }}>
+          <button className="btn ghost" onClick={genSubjects} disabled={genBusy || !html}>
+            {genBusy ? "Writing…" : "✨ Generate subjects"}
+          </button>
+        </div>
+        {subjectOpts.length > 0 && (
+          <div className="card" style={{ background: "var(--surface-2)", marginTop: 8 }}>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Click to use{abOn ? " — or send one to the A/B challenger" : ""}:</div>
+            {subjectOpts.map((s, i) => (
+              <div key={i} className="row" style={{ justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
+                <span style={{ fontSize: 13 }}>{s}</span>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn ghost" onClick={() => setSubject(s)}>Use</button>
+                  {abOn && <button className="btn ghost" onClick={() => setSubjectB(s)}>→ B</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)", marginTop: 10 }}>
           <input type="checkbox" checked={abOn} onChange={(e) => setAbOn(e.target.checked)} style={{ width: 16 }} />
           🧪 A/B test the subject
@@ -200,14 +237,45 @@ export default function Compose({ draft, setDraft }) {
         )}
         <label>HTML letter <span style={{ color: "var(--muted)" }}>— {"{name}"} = recipient, {"{unsubscribe}"} = unsub link</span></label>
         <textarea value={html} onChange={(e) => setHtml(e.target.value)} />
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row" style={{ marginTop: 10, flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={() => setPreview(!preview)}>{preview ? "Hide HTML preview" : "Preview HTML"}</button>
+          <button className="btn ghost" onClick={runPolish} disabled={polishBusy || !html}>
+            {polishBusy ? "Checking…" : "🩺 Polish & spam-check"}
+          </button>
           {mode === "rotate" && (
             <button className="btn ghost" onClick={runPreview} disabled={sampling || recipients.length === 0 || !subject}>
               {sampling ? "Generating…" : "Preview AI samples"}
             </button>
           )}
         </div>
+        {polish && (
+          <div className="card" style={{ marginTop: 12, background: "var(--surface-2)" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 14 }}>Deliverability check</strong>
+              <span className={`pill ${polish.score <= 2 ? "ok" : polish.score <= 5 ? "warn" : "bad"}`}>spam risk {polish.score}/10</span>
+            </div>
+            {(polish.issues || []).map((is, i) => (
+              <div key={i} className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
+                {is.sev === "ok" ? "✅" : is.sev === "bad" ? "⛔" : "⚠️"} {is.msg}
+              </div>
+            ))}
+            {polish.spam_words?.length > 0 && (
+              <div style={{ fontSize: 12.5, marginTop: 8 }}>🚩 Flagged words: <strong>{polish.spam_words.join(", ")}</strong></div>
+            )}
+            {polish.tips?.length > 0 && (
+              <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 13 }}>
+                {polish.tips.map((t, i) => <li key={i} style={{ marginBottom: 3 }}>{t}</li>)}
+              </ul>
+            )}
+            {polish.better_subject && (
+              <div className="row" style={{ marginTop: 10, gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span className="muted" style={{ fontSize: 12.5 }}>Suggested subject: <strong style={{ color: "var(--ink)" }}>{polish.better_subject}</strong></span>
+                <button className="btn ghost" onClick={() => setSubject(polish.better_subject)}>Use it</button>
+              </div>
+            )}
+            {polish.detail && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>{polish.detail}</div>}
+          </div>
+        )}
         {preview && (
           <div className="card" style={{ marginTop: 12, background: "#fff", color: "#111" }} dangerouslySetInnerHTML={{ __html: html }} />
         )}

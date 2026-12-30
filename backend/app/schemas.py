@@ -89,6 +89,28 @@ class ChangePasswordIn(BaseModel):
     new_password: str
 
 
+# ---- AI assist (subjects + polish) ----
+class AiContentIn(BaseModel):
+    subject: str = ""
+    html_body: str = ""
+
+
+class SubjectsOut(BaseModel):
+    ok: bool
+    subjects: list[str] = []
+    detail: str = ""
+
+
+class PolishOut(BaseModel):
+    ok: bool
+    score: int = 0
+    issues: list[dict] = []
+    better_subject: str = ""
+    spam_words: list[str] = []
+    tips: list[str] = []
+    detail: str = ""
+
+
 # ---- Admin / multi-user ----
 class AdminUserIn(BaseModel):
     username: str

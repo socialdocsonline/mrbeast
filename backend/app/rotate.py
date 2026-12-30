@@ -192,6 +192,73 @@ def ai_diagnostics(ai: dict) -> tuple[bool, str]:
         return False, f"Couldn't reach the AI API: {type(exc).__name__}: {exc}"
 
 
+_SUBJECT_SYSTEM = (
+    "You are a world-class email marketer. Given an email, write high-converting subject "
+    "lines that are professional, specific and genuinely compelling — never clickbait, "
+    "never spammy, never ALL CAPS, no misleading claims. Each under ~60 characters, each "
+    "a different angle (benefit, curiosity, urgency, personal, playful). Output ONLY the "
+    "subject lines, one per line, no numbering, no quotes, no commentary."
+)
+
+
+def generate_subjects(ai: dict, subject: str, html_body: str, n: int = 6):
+    """Return a list of professional subject-line options, or (None, reason)."""
+    masked, _ = lock(html_body)
+    user = (
+        f"Current subject (may be empty): {subject or '(none)'}\n\n"
+        f"Email body:\n{masked[:4000]}\n\n"
+        f"Write {n} excellent subject line options."
+    )
+    raw, err = _call_ai_verbose(ai, _SUBJECT_SYSTEM, user)
+    if err:
+        return None, err
+    lines = [re.sub(r'^[\s\-\d\.\)"]+|["\s]+$', "", ln) for ln in (raw or "").splitlines()]
+    subjects = [ln for ln in lines if ln][:n]
+    if not subjects:
+        return None, "The AI returned no subjects — try again."
+    return subjects, ""
+
+
+_POLISH_SYSTEM = (
+    "You are an email deliverability and copywriting expert. Review the email and help it "
+    "land in the inbox and convert better, while keeping its meaning and any links/prices "
+    "intact. Be concrete and professional.\n\n"
+    "Output EXACTLY this format, nothing else:\n"
+    "===SUBJECT===\n"
+    "one improved, professional subject line (under 60 chars)\n"
+    "===SPAMWORDS===\n"
+    "comma-separated spam-trigger words/phrases actually present (or 'none')\n"
+    "===TIPS===\n"
+    "3-5 short bullet suggestions (start each line with '- ') to improve inboxing and copy\n"
+    "===END==="
+)
+
+
+def polish_email(ai: dict, subject: str, html_body: str):
+    """Return a polish report dict, or (None, reason)."""
+    masked, _ = lock(html_body)
+    user = f"Subject: {subject or '(none)'}\n\nEmail HTML:\n{masked[:6000]}"
+    raw, err = _call_ai_verbose(ai, _POLISH_SYSTEM, user)
+    if err:
+        return None, err
+    t = _strip_fences(raw or "")
+
+    def _seg(a, b):
+        try:
+            return t.split(a, 1)[1].split(b, 1)[0].strip()
+        except (IndexError, ValueError):
+            return ""
+
+    better = _seg("===SUBJECT===", "===SPAMWORDS===")
+    words_raw = _seg("===SPAMWORDS===", "===TIPS===")
+    tips_raw = _seg("===TIPS===", "===END===") or t.split("===TIPS===", 1)[-1].strip()
+    words = [w.strip() for w in re.split(r"[,\n]", words_raw) if w.strip() and w.strip().lower() != "none"]
+    tips = [re.sub(r"^[\-\*\s]+", "", ln).strip() for ln in tips_raw.splitlines() if ln.strip()]
+    if not better and not tips:
+        return None, "The AI reply wasn't understood — try again."
+    return {"better_subject": better, "spam_words": words[:12], "tips": tips[:6]}, ""
+
+
 def _parse_json(text: str):
     if not text:
         return None
@@ -205,16 +272,22 @@ def _parse_json(text: str):
 
 
 SYSTEM = (
-    "You are an elite email copywriter and designer. You take ONE master email and "
-    "produce a boldly original version for a single recipient — not a light edit, a "
-    "genuine rewrite. Aim for roughly 70-80% different from the master:\n"
+    "You are a world-class email copywriter and designer writing for a real brand. You "
+    "take ONE master email and produce a boldly original version for a single recipient "
+    "— not a light edit, a genuine rewrite. Aim for roughly 70-80% different from the "
+    "master:\n"
     "• Rewrite almost every sentence from scratch — new wording, new sentence shapes, "
     "new opening and sign-off. Two versions side by side should share almost no "
     "identical sentences.\n"
     "• Restyle the HTML heavily: different colors, fonts, spacing, button/section "
     "styling and layout, following the STYLE DIRECTIVE you are given.\n"
-    "• Keep it clean, professional and email-safe (inline CSS, no external files). Do "
-    "NOT add junk, fake details, placeholders, or lorem text.\n\n"
+    "• Keep it clean, professional and email-safe (inline CSS, no external files).\n\n"
+    "QUALITY BAR — NON-NEGOTIABLE: every version must read as polished, persuasive, "
+    "professional marketing copy written by an expert — fluent, on-brand and genuinely "
+    "compelling. NEVER sacrifice quality for the sake of being different. No filler, no "
+    "awkward phrasing, no robotic lines, no padding, no placeholders, no lorem text, no "
+    "dummy or nonsense content. If a sentence isn't excellent, rewrite it until it is. "
+    "The variation must come from skillful rewriting, never from degrading the copy.\n\n"
     "KEEP EXACTLY THE SAME (never change): the core message and intent, the call to "
     "action, and every factual claim. The text contains opaque tokens like [[LOCK0]], "
     "[[LOCK3]] holding locked links, prices and dates — reproduce each token EXACTLY, "
