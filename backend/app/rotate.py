@@ -112,10 +112,12 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
             timeout=40,
         )
         if resp.status_code != 200:
+            print(f"[rotate] AI HTTP {resp.status_code}: {(resp.text or '')[:300]}", flush=True)
             return None
         parts = resp.json().get("content", [])
         return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
-    except Exception:  # noqa: BLE001 — any failure => fallback to Stable
+    except Exception as exc:  # noqa: BLE001 — any failure => fallback to Stable
+        print(f"[rotate] AI call error: {type(exc).__name__}: {exc}", flush=True)
         return None
 
 
@@ -191,21 +193,40 @@ SYSTEM = (
 )
 
 
-def _parse_rotate(text: str):
-    """Delimiter-based parse — robust to the quotes and braces that HTML is full of
-    (JSON parsing of an HTML payload fails constantly; this does not)."""
-    if not text or "===SUBJECT===" not in text or "===HTML===" not in text:
+def _strip_fences(text: str) -> str:
+    t = text.strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```[a-zA-Z0-9]*\s*\n", "", t)
+        if t.endswith("```"):
+            t = t[:-3]
+    return t.strip()
+
+
+def _parse_rotate(text: str, fallback_subject: str):
+    """Pull subject + html out of the model's reply. Prefers the ===SUBJECT===/===HTML===
+    markers, but salvages a raw-HTML reply too, so a model that ignores the format still
+    gives a personalized email instead of silently falling back."""
+    if not text:
         return None
-    try:
-        after = text.split("===SUBJECT===", 1)[1]
-        subject, rest = after.split("===HTML===", 1)
-        html = rest.split("===END===", 1)[0]
-    except (IndexError, ValueError):
+    t = _strip_fences(text)
+    subject, html = None, None
+    if "===SUBJECT===" in t and "===HTML===" in t:
+        try:
+            after = t.split("===SUBJECT===", 1)[1]
+            subj, rest = after.split("===HTML===", 1)
+            subject = subj.strip()
+            html = rest.split("===END===", 1)[0].strip()
+        except (IndexError, ValueError):
+            subject, html = None, None
+    if not html:
+        # Salvage: the model returned HTML without the markers. Take from the first tag.
+        idx = t.find("<")
+        if idx != -1 and ">" in t[idx:]:
+            html = t[idx:].strip()
+            subject = subject or fallback_subject
+    if not html:
         return None
-    subject, html = subject.strip(), html.strip()
-    if not subject or not html:
-        return None
-    return subject, html
+    return (subject or fallback_subject), html
 
 
 def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
@@ -218,10 +239,13 @@ def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
         f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
         "Rewrite and restyle it personally for this recipient, in the required format."
     )
-    parsed = _parse_rotate(_call_ai(ai, SYSTEM, user))
+    raw = _call_ai(ai, SYSTEM, user)
+    parsed = _parse_rotate(raw, subject)
     if not parsed:
+        print(f"[rotate] parse failed; raw head: {repr((raw or '')[:160])}", flush=True)
         return None
     new_subject, new_html = parsed
     if not validate(new_html, tokens):
+        print(f"[rotate] token validation failed ({len(tokens)} tokens expected)", flush=True)
         return None
     return new_subject, restore(new_html, tokens)
