@@ -91,9 +91,11 @@ def resolve_ai(db: Session, user_id: int | None = None):
     }
 
 
-def _call_ai(ai: dict, system: str, user: str) -> str | None:
+def _call_ai_verbose(ai: dict, system: str, user: str):
+    """Returns (text, error). text is the model's reply on success; error is a short
+    human reason on failure (so the dashboard can show WHY Rotate fell back)."""
     if not ai.get("key"):
-        return None
+        return None, "No AI key saved."
     try:
         resp = requests.post(
             ANTHROPIC_URL,
@@ -112,13 +114,24 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
             timeout=60,
         )
         if resp.status_code != 200:
-            print(f"[rotate] AI HTTP {resp.status_code}: {(resp.text or '')[:300]}", flush=True)
-            return None
+            try:
+                msg = resp.json().get("error", {}).get("message", "")
+            except Exception:  # noqa: BLE001
+                msg = (resp.text or "")[:200]
+            detail = f"HTTP {resp.status_code}: {msg}"
+            print(f"[rotate] AI {detail}", flush=True)
+            return None, detail
         parts = resp.json().get("content", [])
-        return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+        return "".join(p.get("text", "") for p in parts if p.get("type") == "text"), None
     except Exception as exc:  # noqa: BLE001 — any failure => fallback to Stable
-        print(f"[rotate] AI call error: {type(exc).__name__}: {exc}", flush=True)
-        return None
+        detail = f"{type(exc).__name__}: {exc}"
+        print(f"[rotate] AI call error: {detail}", flush=True)
+        return None, detail
+
+
+def _call_ai(ai: dict, system: str, user: str) -> str | None:
+    text, _ = _call_ai_verbose(ai, system, user)
+    return text
 
 
 def ai_diagnostics(ai: dict) -> tuple[bool, str]:
@@ -249,3 +262,27 @@ def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
         print(f"[rotate] token validation failed ({len(tokens)} tokens expected)", flush=True)
         return None
     return new_subject, restore(new_html, tokens)
+
+
+def rotate_preview(ai: dict, subject: str, html_body: str, name: str | None):
+    """Like rotate_email but also returns WHY it fell back — used by the dashboard
+    preview so the exact cause is visible instead of a generic message.
+    Returns (result_or_None, reason_or_empty)."""
+    masked, tokens = lock(html_body)
+    who = f"first name: {name}" if name else "no name known; use a warm neutral greeting"
+    user = (
+        f"Recipient — {who}.\n\n"
+        f"Master subject: {subject}\n\n"
+        f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
+        "Rewrite and restyle it personally for this recipient, in the required format."
+    )
+    raw, err = _call_ai_verbose(ai, SYSTEM, user)
+    if err:
+        return None, err
+    parsed = _parse_rotate(raw, subject)
+    if not parsed:
+        return None, f"AI reply not understood. It sent: {repr((raw or '')[:120])}"
+    new_subject, new_html = parsed
+    if not validate(new_html, tokens):
+        return None, "AI altered a locked link/price/date, so it was rejected for safety."
+    return (new_subject, restore(new_html, tokens)), ""

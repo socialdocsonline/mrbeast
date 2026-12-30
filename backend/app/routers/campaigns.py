@@ -10,7 +10,7 @@ from ..models import Campaign, Recipient, User
 from ..schemas import CampaignIn, CampaignOut, PreviewOut, PreviewItem, EstimateOut, AdhocPreviewIn
 from ..security import current_user
 from ..smtp_client import provider_of, get_or_create_settings
-from ..rotate import rotate_email, resolve_ai, name_from_email
+from ..rotate import rotate_email, rotate_preview, resolve_ai, name_from_email
 from ..queue import task_queue
 from ..tasks import send_campaign, _merge
 
@@ -115,11 +115,11 @@ def preview_adhoc(body: AdhocPreviewIn, user: User = Depends(current_user), db: 
     for r in body.recipients[:3]:
         name = r.name or name_from_email(r.email)
         if body.mode == "rotate" and ai.get("enabled"):
-            gen = rotate_email(ai, body.subject, body.html_body, name)
+            gen, reason = rotate_preview(ai, body.subject, body.html_body, name)
             if gen:
                 items.append(PreviewItem(email=r.email, name=name, subject=gen[0], html=gen[1], ai=True))
                 continue
-            note = "Some samples fell back to Stable (AI validation failed or key/model issue)."
+            note = f"Fell back to Stable — {reason}"
         items.append(PreviewItem(
             email=r.email, name=name,
             subject=_merge(body.subject, name), html=_merge(body.html_body, name), ai=False,
@@ -143,11 +143,11 @@ def preview_campaign(campaign_id: int, count: int = 3, user: User = Depends(curr
     for r in recipients:
         name = r.name or name_from_email(r.email)
         if campaign.mode == "rotate" and ai.get("enabled"):
-            gen = rotate_email(ai, campaign.subject, campaign.html_body, name)
+            gen, reason = rotate_preview(ai, campaign.subject, campaign.html_body, name)
             if gen:
                 items.append(PreviewItem(email=r.email, name=name, subject=gen[0], html=gen[1], ai=True))
                 continue
-            note = "Some samples fell back to your Stable copy (AI validation failed or key/model issue)."
+            note = f"Fell back to Stable — {reason}"
         items.append(PreviewItem(
             email=r.email, name=name,
             subject=_merge(campaign.subject, name), html=_merge(campaign.html_body, name), ai=False,
