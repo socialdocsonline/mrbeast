@@ -25,6 +25,13 @@ async function req(path, { method = "GET", body, auth = true } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && auth) {
+    // Token missing/expired — drop it and send the user back to login instead of
+    // leaving pages stuck on "loading".
+    const had = !!token();
+    clearToken();
+    if (had) { window.location.reload(); return new Promise(() => {}); }
+  }
   if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
   return data;
 }

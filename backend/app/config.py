@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret: str = "change-me-to-a-long-random-string"
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 720
+    jwt_expire_minutes: int = 43200  # 30 days — don't log the user out daily
 
     # SMTP — works with ANY provider: AWS SES, Gmail/Workspace, Mailgun, Postmark,
     # SendGrid, your own mail server... Just supply valid SMTP credentials.
