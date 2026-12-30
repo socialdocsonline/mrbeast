@@ -129,6 +129,29 @@ class Setting(Base):
     list_unsubscribe: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class SmtpAccount(Base):
+    """Extra SMTP accounts a user can add beyond their primary (in Setting). The send
+    engine rotates across the primary + all active accounts, each with its own optional
+    daily cap — spreading volume for throughput and sender reputation."""
+    __tablename__ = "smtp_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
+    label: Mapped[str] = mapped_column(String(80), default="")
+    host: Mapped[str] = mapped_column(String(255), default="")
+    port: Mapped[int] = mapped_column(Integer, default=587)
+    username: Mapped[str] = mapped_column(String(255), default="")
+    password_enc: Mapped[str] = mapped_column(Text, default="")
+    use_ssl: Mapped[bool] = mapped_column(Boolean, default=False)
+    from_email: Mapped[str] = mapped_column(String(320), default="")
+    from_name: Mapped[str] = mapped_column(String(200), default="")
+    daily_limit: Mapped[int] = mapped_column(Integer, default=0)  # 0 = unlimited
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sent_today: Mapped[int] = mapped_column(Integer, default=0)
+    sent_date: Mapped[str] = mapped_column(String(10), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Template(Base):
     """A saved letter you can reuse."""
     __tablename__ = "templates"

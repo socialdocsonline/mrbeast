@@ -6,9 +6,11 @@ provider_of() groups the big shared mailbox providers (Gmail, Outlook, Yahoo,
 Comcast, iCloud, AOL...) under one lane each, and gives every other domain its own
 lane. The worker then paces each lane separately, so no provider — big or small —
 ever gets a burst."""
+import datetime as dt
 import html as htmllib
 import re
 import smtplib
+import time
 from dataclasses import dataclass
 from email import encoders
 from email.mime.base import MIMEBase
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .crypto import encrypt, decrypt
-from .models import Setting
+from .models import Setting, SmtpAccount
 
 env = get_settings()
 
@@ -115,6 +117,44 @@ def resolve_smtp(db: Session, user_id: int | None = None) -> SmtpConfig:
         bcc=row.bcc,
         list_unsubscribe=row.list_unsubscribe,
     )
+
+
+def _account_cfg(acct: SmtpAccount, base: SmtpConfig) -> SmtpConfig:
+    """An extra account inherits pacing + reply-to/bcc/list-unsub from the primary."""
+    return SmtpConfig(
+        host=acct.host, port=acct.port, user=acct.username,
+        password=decrypt(acct.password_enc), use_ssl=acct.use_ssl,
+        from_email=acct.from_email or base.from_email,
+        from_name=acct.from_name or base.from_name,
+        throttle_per_second=base.throttle_per_second, batch_size=base.batch_size,
+        pause_seconds=base.pause_seconds, reply_to=base.reply_to, bcc=base.bcc,
+        list_unsubscribe=base.list_unsubscribe,
+    )
+
+
+def resolve_pool(db: Session, user_id: int | None = None):
+    """Return the list of sending entries to rotate across: the primary SMTP (from
+    Setting) plus every active extra account. Each entry: {cfg, account, limit}."""
+    base = resolve_smtp(db, user_id)
+    pool = []
+    if base.host:
+        pool.append({"cfg": base, "account": None, "limit": 0})
+    today = dt.date.today().isoformat()
+    changed = False
+    accts = (
+        db.query(SmtpAccount)
+        .filter(SmtpAccount.user_id == user_id, SmtpAccount.active == True)  # noqa: E712
+        .order_by(SmtpAccount.id).all()
+    )
+    for a in accts:
+        if not a.host:
+            continue
+        if a.sent_date != today:  # new day → reset the daily counter
+            a.sent_today = 0; a.sent_date = today; changed = True
+        pool.append({"cfg": _account_cfg(a, base), "account": a, "limit": a.daily_limit or 0})
+    if changed:
+        db.commit()
+    return base, pool
 
 
 def _connect(cfg: SmtpConfig) -> smtplib.SMTP:
@@ -214,3 +254,58 @@ class Sender:
             except Exception:  # noqa: BLE001
                 pass
             self.server = None
+
+
+class SenderPool:
+    """Rotates sends round-robin across one or more SMTP accounts, each honouring its
+    own daily cap. Drop-in for Sender: same send()/close(). A failing account is cooled
+    down briefly and skipped, so one bad account never stalls the whole send."""
+
+    def __init__(self, entries: list):
+        # entries: [{cfg, account, limit}]  (account is an SmtpAccount or None for primary)
+        self.entries = entries
+        self.senders = [Sender(e["cfg"]) for e in entries]
+        self.counts = [(e["account"].sent_today if e["account"] else 0) for e in entries]
+        self.cooldown = [0.0] * len(entries)
+        self.rr = 0
+
+    def _eligible(self, i: int) -> bool:
+        if time.monotonic() < self.cooldown[i]:
+            return False
+        limit = self.entries[i]["limit"]
+        return not (limit and self.counts[i] >= limit)
+
+    def _pick(self):
+        n = len(self.entries)
+        for k in range(n):
+            i = (self.rr + k) % n
+            if self._eligible(i):
+                self.rr = (i + 1) % n
+                return i
+        return None
+
+    def send(self, to_email, to_name, subject, html, list_unsub=None, text=None, attachments=None):
+        i = self._pick()
+        if i is None:
+            raise RuntimeError("All sending accounts have hit their daily limit.")
+        try:
+            self.senders[i].send(to_email, to_name, subject, html, list_unsub, text, attachments)
+            self.counts[i] += 1
+        except Exception:
+            self.senders[i].close()
+            self.cooldown[i] = time.monotonic() + 5.0
+            raise
+
+    def persist(self, db):
+        """Write each account's running daily count back to the DB."""
+        today = dt.date.today().isoformat()
+        for e, cnt in zip(self.entries, self.counts):
+            a = e["account"]
+            if a is not None:
+                a.sent_today = cnt
+                a.sent_date = today
+        db.commit()
+
+    def close(self):
+        for s in self.senders:
+            s.close()

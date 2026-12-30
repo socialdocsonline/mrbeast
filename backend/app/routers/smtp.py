@@ -1,17 +1,28 @@
 """SMTP settings + connection test, all driven from the dashboard. The password is
 stored encrypted and never sent back to the browser."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User
+from ..models import User, SmtpAccount
 from ..crypto import encrypt
-from ..schemas import SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn
+from ..schemas import (
+    SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn, SmtpAccountIn, SmtpAccountOut,
+)
 from ..security import current_user
-from ..smtp_client import test_connection, resolve_smtp, get_or_create_settings, Sender
+from ..smtp_client import test_connection, resolve_smtp, get_or_create_settings, Sender, _account_cfg
 from ..tokens import webhook_secret
 
 router = APIRouter(prefix="/smtp", tags=["smtp"])
+
+
+def _acct_out(a: SmtpAccount) -> SmtpAccountOut:
+    return SmtpAccountOut(
+        id=a.id, label=a.label, host=a.host, port=a.port, username=a.username,
+        use_ssl=a.use_ssl, from_email=a.from_email, from_name=a.from_name,
+        daily_limit=a.daily_limit, active=a.active, sent_today=a.sent_today,
+        has_password=bool(a.password_enc),
+    )
 
 
 def _to_out(row) -> SmtpSettingsOut:
@@ -81,6 +92,60 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
 @router.post("/test", response_model=SmtpTestOut)
 def smtp_test(user: User = Depends(current_user), db: Session = Depends(get_db)):
     ok, detail = test_connection(resolve_smtp(db, user.id))
+    return SmtpTestOut(ok=ok, detail=detail)
+
+
+# ---- Extra SMTP accounts (rotation) ----
+def _owned_account(db, aid, user) -> SmtpAccount:
+    a = db.get(SmtpAccount, aid)
+    if a is None or a.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    return a
+
+
+@router.get("/accounts", response_model=list[SmtpAccountOut])
+def list_accounts(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(SmtpAccount).filter(SmtpAccount.user_id == user.id).order_by(SmtpAccount.id).all()
+    return [_acct_out(a) for a in rows]
+
+
+@router.post("/accounts", response_model=SmtpAccountOut)
+def add_account(body: SmtpAccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = SmtpAccount(
+        user_id=user.id, label=body.label.strip(), host=body.host.strip(), port=body.port,
+        username=body.username.strip(), use_ssl=body.use_ssl, from_email=body.from_email.strip(),
+        from_name=body.from_name.strip(), daily_limit=max(0, body.daily_limit), active=body.active,
+        password_enc=encrypt(body.password) if body.password else "",
+    )
+    db.add(a); db.commit(); db.refresh(a)
+    return _acct_out(a)
+
+
+@router.put("/accounts/{aid}", response_model=SmtpAccountOut)
+def update_account(aid: int, body: SmtpAccountIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = _owned_account(db, aid, user)
+    a.label = body.label.strip(); a.host = body.host.strip(); a.port = body.port
+    a.username = body.username.strip(); a.use_ssl = body.use_ssl
+    a.from_email = body.from_email.strip(); a.from_name = body.from_name.strip()
+    a.daily_limit = max(0, body.daily_limit); a.active = body.active
+    if body.password:
+        a.password_enc = encrypt(body.password)
+    db.commit(); db.refresh(a)
+    return _acct_out(a)
+
+
+@router.delete("/accounts/{aid}")
+def delete_account(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = _owned_account(db, aid, user)
+    db.delete(a); db.commit()
+    return {"deleted": True}
+
+
+@router.post("/accounts/{aid}/test", response_model=SmtpTestOut)
+def test_account(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = _owned_account(db, aid, user)
+    cfg = _account_cfg(a, resolve_smtp(db, user.id))
+    ok, detail = test_connection(cfg)
     return SmtpTestOut(ok=ok, detail=detail)
 
 

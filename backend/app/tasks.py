@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from .database import SessionLocal
 from .models import Campaign, Recipient, Suppression
-from .smtp_client import Sender, provider_of, resolve_smtp, get_or_create_settings
+from .smtp_client import SenderPool, provider_of, resolve_pool, get_or_create_settings
 from .rotate import rotate_email, resolve_ai, name_from_email
 from .tokens import unsub_token, track_token
 
@@ -78,7 +78,7 @@ def _interleave(recipients):
     return out
 
 
-def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
+def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn):
     """Throttled, crash-safe delivery. AI rewriting (the slow part) runs across a thread
     pool so a big list finishes in a fraction of the time; the SMTP send itself stays
     sequential and paced to your limit, so deliverability is never put at risk.
@@ -158,33 +158,35 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
             r.status = "sending"; db.commit()
             try:
                 if not campaign.dry_run:
-                    sender.send(r.email, r.name, subject, body, list_unsub, attachments=attachments)
+                    pool.send(r.email, r.name, subject, body, list_unsub, attachments=attachments)
                 r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
             except Exception as exc:  # noqa: BLE001
                 r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1
-                sender.close(); cooldown[r.provider] = time.monotonic() + 5.0
+                cooldown[r.provider] = time.monotonic() + 5.0  # pool already cooled the account
             db.commit()
 
             next_global = time.monotonic() + interval
             sent_in_batch += 1
             if sent_in_batch >= campaign.batch_size:
                 sent_in_batch = 0
+                pool.persist(db)  # checkpoint per-account daily counts
                 time.sleep(campaign.pause_seconds)
     finally:
         try:
             executor.shutdown(wait=False, cancel_futures=True)
         except TypeError:  # Python < 3.9
             executor.shutdown(wait=False)
+        pool.persist(db)
 
 
 def send_campaign(campaign_id: int) -> None:
     db = SessionLocal()
-    sender = None
+    pool = None
     try:
         c = db.get(Campaign, campaign_id)
         if c is None or c.status in ("done", "stopped"):
             return
-        sender = Sender(resolve_smtp(db, c.user_id))
+        pool = SenderPool(resolve_pool(db, c.user_id)[1])
         ai = resolve_ai(db, c.user_id)
         srow = get_or_create_settings(db, c.user_id)
         use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
@@ -202,33 +204,33 @@ def send_campaign(campaign_id: int) -> None:
             for i, r in enumerate(test_slice):
                 r.variant = "a" if i % 2 == 0 else "b"
             c.ab_phase = "testing"; c.status = "testing"; db.commit()
-            _deliver(db, sender, c, test_slice, srow, ai, use_ai, lambda r: c.subject_b if r.variant == "b" else c.subject)
+            _deliver(db, pool, c, test_slice, srow, ai, use_ai, lambda r: c.subject_b if r.variant == "b" else c.subject)
             from .queue import task_queue
             when = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=max(1, c.ab_window_min))
             task_queue.enqueue_at(when, finalize_ab, campaign_id, job_timeout="6h")
             return
 
         c.status = "sending"; db.commit()
-        _deliver(db, sender, c, pending, srow, ai, use_ai, lambda r: c.subject)
+        _deliver(db, pool, c, pending, srow, ai, use_ai, lambda r: c.subject)
         c = db.get(Campaign, campaign_id)
         if c.status != "stopped":
             c.status = "done"
         db.commit()
     finally:
-        if sender is not None:
-            sender.close()
+        if pool is not None:
+            pool.close()
         db.close()
 
 
 def finalize_ab(campaign_id: int) -> None:
     """Phase 2: pick the subject with more opens and send it to everyone else."""
     db = SessionLocal()
-    sender = None
+    pool = None
     try:
         c = db.get(Campaign, campaign_id)
         if c is None or c.ab_phase == "sent" or c.status == "stopped":
             return
-        sender = Sender(resolve_smtp(db, c.user_id))
+        pool = SenderPool(resolve_pool(db, c.user_id)[1])
         a = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "a", Recipient.opened == True).count()  # noqa: E712
         b = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.variant == "b", Recipient.opened == True).count()  # noqa: E712
         winner = "b" if b > a else "a"
@@ -244,12 +246,12 @@ def finalize_ab(campaign_id: int) -> None:
             if not r.provider:
                 r.provider = provider_of(r.email)
         db.commit()
-        _deliver(db, sender, c, remaining, srow, ai, use_ai, lambda r: win_subject)
+        _deliver(db, pool, c, remaining, srow, ai, use_ai, lambda r: win_subject)
         c = db.get(Campaign, campaign_id)
         if c.status != "stopped":
             c.status = "done"
         db.commit()
     finally:
-        if sender is not None:
-            sender.close()
+        if pool is not None:
+            pool.close()
         db.close()

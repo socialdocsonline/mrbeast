@@ -89,6 +89,35 @@ class ChangePasswordIn(BaseModel):
     new_password: str
 
 
+# ---- Extra SMTP accounts (rotation) ----
+class SmtpAccountIn(BaseModel):
+    label: str = ""
+    host: str
+    port: int = 587
+    username: str = ""
+    password: str = ""   # plaintext in; blank on edit keeps the stored one
+    use_ssl: bool = False
+    from_email: str = ""
+    from_name: str = ""
+    daily_limit: int = 0
+    active: bool = True
+
+
+class SmtpAccountOut(BaseModel):
+    id: int
+    label: str = ""
+    host: str = ""
+    port: int = 587
+    username: str = ""
+    use_ssl: bool = False
+    from_email: str = ""
+    from_name: str = ""
+    daily_limit: int = 0
+    active: bool = True
+    sent_today: int = 0
+    has_password: bool = False
+
+
 # ---- AI assist (subjects + polish) ----
 class AiContentIn(BaseModel):
     subject: str = ""
