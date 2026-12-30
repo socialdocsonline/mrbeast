@@ -96,16 +96,30 @@ def resolve_ai(db: Session, user_id: int | None = None):
     }
 
 
+# OpenAI-compatible providers all speak the /chat/completions format; only the base URL
+# and default model differ.
+_OPENAI_COMPATIBLE = {
+    "openai": "https://api.openai.com/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+}
+
+
 def _default_model(provider: str) -> str:
-    return {"openai": "gpt-4o-mini", "gemini": "gemini-1.5-flash"}.get(provider, "claude-haiku-5-5")
+    return {
+        "openai": "gpt-4o-mini",
+        "gemini": "gemini-1.5-flash",
+        "mistral": "mistral-small-latest",
+        "deepseek": "deepseek-chat",
+    }.get(provider, "claude-haiku-5-5")
 
 
 def _build_request(provider: str, key: str, model: str, system: str, user: str):
     """(url, headers, json_body, extract_fn) for the chosen provider, so the rest of the
     engine is provider-agnostic. Each provider enforces its own content policies."""
-    if provider == "openai":
+    if provider in _OPENAI_COMPATIBLE:
         return (
-            "https://api.openai.com/v1/chat/completions",
+            f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
             {"Authorization": f"Bearer {key}", "content-type": "application/json"},
             {"model": model, "max_tokens": 3000,
              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},

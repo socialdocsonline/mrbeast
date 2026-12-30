@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
-const DEFMODEL = { anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini", gemini: "gemini-1.5-flash" };
-const PROVIDER_LABEL = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini" };
-const KEY_HINT = { anthropic: "sk-ant-...", openai: "sk-...", gemini: "AIza..." };
+const DEFMODEL = {
+  anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini", gemini: "gemini-1.5-flash",
+  mistral: "mistral-small-latest", deepseek: "deepseek-chat",
+};
+const PROVIDER_LABEL = {
+  anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini", mistral: "Mistral", deepseek: "DeepSeek",
+};
+const KEY_HINT = {
+  anthropic: "sk-ant-...", openai: "sk-...", gemini: "AIza...", mistral: "key...", deepseek: "sk-...",
+};
 
 export default function Settings() {
   const [f, setF] = useState(null);
@@ -85,6 +92,8 @@ export default function Settings() {
               <option value="anthropic">Anthropic (Claude)</option>
               <option value="openai">OpenAI (ChatGPT)</option>
               <option value="gemini">Google (Gemini)</option>
+              <option value="mistral">Mistral</option>
+              <option value="deepseek">DeepSeek</option>
             </select>
           </div>
           <div>
@@ -105,7 +114,7 @@ export default function Settings() {
           </div>
         </div>
         <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
-          Switching provider? Paste that provider's API key above and Save. Keys: Anthropic console.anthropic.com · OpenAI platform.openai.com · Gemini aistudio.google.com
+          Switching provider? Paste that provider's API key above and Save. Keys: Anthropic console.anthropic.com · OpenAI platform.openai.com · Gemini aistudio.google.com · Mistral console.mistral.ai · DeepSeek platform.deepseek.com
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={testAi} disabled={aiTesting}>{aiTesting ? "Testing…" : "Test AI key"}</button>
