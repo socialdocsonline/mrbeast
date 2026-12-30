@@ -12,11 +12,12 @@ class AiProviderTests(unittest.TestCase):
         "deepseek": "api.deepseek.com", "xai": "api.grok.com", "groq": "api.groq.com",
         "fireworks": "api.fireworks.ai", "oathbreaker": "oathbreaker.ai", "nomask": "api.nomask.ai",
         "openuncensored": "api.openuncensored.com", "sudoroute": "api.sudoroute.com",
+        "venice": "api.venice.ai",
     }
 
     def test_exact_provider_list(self):
         self.assertEqual(SUPPORTED_PROVIDERS, set(self.hosts))
-        self.assertEqual(len(DEFAULT_MODELS), 12)
+        self.assertEqual(len(DEFAULT_MODELS), 13)
         for provider in self.hosts:
             self.assertTrue(default_model(provider))
 
@@ -84,6 +85,7 @@ class AiProviderTests(unittest.TestCase):
         expected = {
             "openuncensored": ("deepseek-rsi", "https://api.openuncensored.com/v1/chat/completions"),
             "sudoroute": ("deepseek-v4.1-flash-uncensored", "https://api.sudoroute.com/v1/chat/completions"),
+            "venice": ("default", "https://api.venice.ai/api/v1/chat/completions"),
         }
         for provider, (model, endpoint) in expected.items():
             with self.subTest(provider=provider):
@@ -93,9 +95,12 @@ class AiProviderTests(unittest.TestCase):
         encrypt = lambda key: f"encrypted:{key}"
         self.assertIsNone(key_for_selection("openuncensored", "old", "sudoroute", None, encrypt))
         self.assertIsNone(key_for_selection("sudoroute", "old", "openuncensored", None, encrypt))
+        self.assertIsNone(key_for_selection("openai", "old", "venice", None, encrypt))
+        self.assertIsNone(key_for_selection("venice", "old", "openai", None, encrypt))
+        self.assertEqual(key_for_selection("venice", "old", "venice", None, encrypt), "old")
 
     def test_new_provider_responsible_use_instruction(self):
-        for provider in ("xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute"):
+        for provider in ("xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute", "venice"):
             _, _, body, _ = build_request(provider, "key", default_model(provider), "system", "user")
             instructions = body["instructions"] if provider == "xai" else body["messages"][0]["content"]
             self.assertIn("consent-based communications", instructions)

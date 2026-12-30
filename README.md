@@ -47,11 +47,13 @@ docker-compose.yml                                   — runs the whole stack
 ## AI provider settings
 
 The dashboard supports OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek,
-xAI (Grok), Groq, Fireworks AI, Oathbreaker AI, NoMask AI, OpenUncensored and
-SudoRoute. Select a provider in
+xAI (Grok), Groq, Fireworks AI, Oathbreaker AI, NoMask AI, OpenUncensored,
+SudoRoute and Venice AI. Select a provider in
 **Settings**, confirm an available model ID, enter that provider's API key,
 save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
 Model availability and API usage charges depend on your provider and account.
+Venice AI uses the provider\'s `default` model alias by default; you can enter a specific
+Venice text-model ID in Settings instead.
 
 Each user has one active provider and an encrypted key. Changing providers
 clears the old key unless you supply a replacement, so a key cannot accidentally

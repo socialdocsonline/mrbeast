@@ -12,6 +12,7 @@ export const AI_PROVIDERS = [
   { id: "nomask", label: "NoMask AI", model: "grok-4-3", keyHint: "Enter API key", website: "https://nomask.ai/" },
   { id: "openuncensored", label: "OpenUncensored", model: "deepseek-rsi", keyHint: "ou-...", website: "https://openuncensored.com/" },
   { id: "sudoroute", label: "SudoRoute", model: "deepseek-v4.1-flash-uncensored", keyHint: "sk-sudoroute-...", website: "https://sudoroute.com/" },
+  { id: "venice", label: "Venice AI", model: "default", keyHint: "Enter Venice API key", website: "https://venice.ai/settings/api" },
 ];
 
 export function getAiProvider(id) {

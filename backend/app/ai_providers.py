@@ -18,6 +18,7 @@ DEFAULT_MODELS = {
     "nomask": "grok-4-3",
     "openuncensored": "deepseek-rsi",
     "sudoroute": "deepseek-v4.1-flash-uncensored",
+    "venice": "default",
 }
 SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
 
@@ -31,11 +32,12 @@ _OPENAI_COMPATIBLE = {
     "nomask": "https://api.nomask.ai/v1",
     "openuncensored": "https://api.openuncensored.com/v1",
     "sudoroute": "https://api.sudoroute.com/v1",
+    "venice": "https://api.venice.ai/api/v1",
 }
 
 # Supplement provider-specific content policies for newly supported services.
 _NEW_PROVIDERS = frozenset((
-    "xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute",
+    "xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute", "venice",
 ))
 _ACCEPTABLE_USE = (
     "Only assist with lawful, consent-based communications. Do not generate "
