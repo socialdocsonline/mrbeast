@@ -109,7 +109,7 @@ def _call_ai(ai: dict, system: str, user: str) -> str | None:
                 "system": system,
                 "messages": [{"role": "user", "content": user}],
             },
-            timeout=40,
+            timeout=60,
         )
         if resp.status_code != 200:
             print(f"[rotate] AI HTTP {resp.status_code}: {(resp.text or '')[:300]}", flush=True)
