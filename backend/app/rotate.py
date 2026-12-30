@@ -107,7 +107,6 @@ def _call_ai_verbose(ai: dict, system: str, user: str):
             json={
                 "model": ai["model"],
                 "max_tokens": 3000,
-                "temperature": 0.8,
                 "system": system,
                 "messages": [{"role": "user", "content": user}],
             },
