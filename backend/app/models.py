@@ -6,7 +6,7 @@ that are still 'pending', so a crash or restart never re-sends anyone already do
 """
 import datetime as dt
 
-from sqlalchemy import String, Integer, Text, DateTime, ForeignKey, Boolean, UniqueConstraint
+from sqlalchemy import String, Integer, Text, DateTime, ForeignKey, Boolean, UniqueConstraint, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -38,6 +38,10 @@ class Campaign(Base):
     name: Mapped[str] = mapped_column(String(200))
     subject: Mapped[str] = mapped_column(String(500))
     html_body: Mapped[str] = mapped_column(Text)
+    preheader: Mapped[str] = mapped_column(String(300), default="")
+    attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attachment_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    attachment_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     mode: Mapped[str] = mapped_column(String(20), default="stable")  # stable | rotate (rotate = Phase 4)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|queued|sending|paused|done|stopped
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)

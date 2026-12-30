@@ -42,6 +42,8 @@ export default function Compose({ draft, setDraft }) {
   const [genBusy, setGenBusy] = useState(false);
   const [polish, setPolish] = useState(null);
   const [polishBusy, setPolishBusy] = useState(false);
+  const [preheader, setPreheader] = useState("");
+  const [attachFile, setAttachFile] = useState(null);
 
   useEffect(() => { api.listTemplates().then(setTemplates).catch(() => {}); }, []);
 
@@ -134,10 +136,11 @@ export default function Compose({ draft, setDraft }) {
     try {
       const c = await api.createCampaign({
         name: name || "Untitled campaign",
-        subject, html_body: html, recipients, mode, dry_run: dryRun,
+        subject, html_body: html, preheader, recipients, mode, dry_run: dryRun,
         schedule_at: scheduleAt ? new Date(scheduleAt).toISOString() : null,
         track, subject_b: subjectB, ab_test: abOn, ab_percent: Number(abPercent),
       });
+      if (attachFile) await api.uploadAttachment(c.id, attachFile);
       const sent = await api.sendCampaign(c.id);
       if (sent.status === "scheduled") setScheduledInfo(scheduleAt);
       else setRunning(c.id);
@@ -222,6 +225,9 @@ export default function Compose({ draft, setDraft }) {
             ))}
           </div>
         )}
+        <label>Preheader <span style={{ color: "var(--muted)" }}>— the preview line shown in the inbox (optional)</span></label>
+        <input value={preheader} onChange={(e) => setPreheader(e.target.value)} maxLength={300}
+          placeholder="Thank you for a great year — a little note from our team" />
         <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)", marginTop: 10 }}>
           <input type="checkbox" checked={abOn} onChange={(e) => setAbOn(e.target.checked)} style={{ width: 16 }} />
           🧪 A/B test the subject
@@ -309,6 +315,26 @@ export default function Compose({ draft, setDraft }) {
           {recipients.length} valid recipients detected
           {mode === "rotate" && recipients.length > 0 && (<> · est. AI cost <strong style={{ color: "var(--beast)" }}>${estTotal.toFixed(2)}</strong></>)}
         </div>
+
+        {/* Attachment (optional) */}
+        <label style={{ marginTop: 16 }}>Attachment <span style={{ color: "var(--muted)" }}>— optional, max 10MB. For big files, host it and link in the letter instead.</span></label>
+        <div className="row" style={{ marginBottom: 4 }}>
+          <label className="btn ghost" style={{ cursor: "pointer", margin: 0 }}>
+            {attachFile ? "Change file" : "Attach a file"}
+            <input type="file" onChange={(e) => setAttachFile(e.target.files?.[0] || null)} style={{ display: "none" }} />
+          </label>
+          {attachFile && (
+            <>
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                📎 {attachFile.name} ({(attachFile.size / 1024).toFixed(0)} KB)
+              </span>
+              <button className="btn ghost" onClick={() => setAttachFile(null)}>Remove</button>
+            </>
+          )}
+        </div>
+        {attachFile && attachFile.size > 10 * 1024 * 1024 && (
+          <div className="err">That file is over 10MB — host it and link instead.</div>
+        )}
 
         {/* Test send */}
         <label style={{ marginTop: 16 }}>Send a test to yourself first</label>

@@ -2,7 +2,7 @@
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -63,6 +63,7 @@ def create_campaign(body: CampaignIn, user: User = Depends(current_user), db: Se
         name=body.name,
         subject=body.subject,
         html_body=body.html_body,
+        preheader=(body.preheader or "")[:300],
         mode=mode,
         status="draft",
         dry_run=body.dry_run,
@@ -90,6 +91,32 @@ def create_campaign(body: CampaignIn, user: User = Depends(current_user), db: Se
     db.add(campaign)
     db.commit()
     db.refresh(campaign)
+    return campaign
+
+
+@router.post("/{campaign_id}/attachment", response_model=CampaignOut)
+async def upload_attachment(campaign_id: int, file: UploadFile = File(...),
+                            user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Optional per-campaign attachment. Kept small on purpose — big attachments on a
+    bulk blast hurt deliverability and hit the 10MB message limit; use a link instead."""
+    campaign = _owned(db, campaign_id, user)
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Attachment too large (max 10MB). For big files, host it and put a link in the letter.")
+    campaign.attachment_name = (file.filename or "attachment")[:255]
+    campaign.attachment_type = (file.content_type or "application/octet-stream")[:120]
+    campaign.attachment_data = data
+    db.commit(); db.refresh(campaign)
+    return campaign
+
+
+@router.delete("/{campaign_id}/attachment", response_model=CampaignOut)
+def remove_attachment(campaign_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    campaign = _owned(db, campaign_id, user)
+    campaign.attachment_name = None
+    campaign.attachment_type = None
+    campaign.attachment_data = None
+    db.commit(); db.refresh(campaign)
     return campaign
 
 

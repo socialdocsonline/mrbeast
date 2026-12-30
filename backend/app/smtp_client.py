@@ -6,8 +6,12 @@ provider_of() groups the big shared mailbox providers (Gmail, Outlook, Yahoo,
 Comcast, iCloud, AOL...) under one lane each, and gives every other domain its own
 lane. The worker then paces each lane separately, so no provider — big or small —
 ever gets a burst."""
+import html as htmllib
+import re
 import smtplib
 from dataclasses import dataclass
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
@@ -137,8 +141,43 @@ def test_connection(cfg: SmtpConfig) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: str, html: str, list_unsub: str | None = None) -> MIMEMultipart:
-    msg = MIMEMultipart("alternative")
+def html_to_text(html: str) -> str:
+    """A readable plain-text version of an HTML email. Shipping both parts
+    (multipart/alternative) is a real inbox-placement booster — HTML-only mail
+    looks more like spam."""
+    t = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", html or "")
+    t = re.sub(r"(?i)<br\s*/?>", "\n", t)
+    t = re.sub(r"(?i)</(p|div|tr|h[1-6]|li)>", "\n", t)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = htmllib.unescape(t)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\n[ \t]+", "\n", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip() or "Please view this email in an HTML-capable email client."
+
+
+def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: str,
+                  html: str, list_unsub: str | None = None, text: str | None = None,
+                  attachments: list | None = None) -> MIMEMultipart:
+    # text + html alternatives always go together (deliverability); if there are
+    # attachments, wrap that in a mixed container alongside the files.
+    alt = MIMEMultipart("alternative")
+    alt.attach(MIMEText(text or html_to_text(html), "plain", "utf-8"))
+    alt.attach(MIMEText(html, "html", "utf-8"))
+
+    if attachments:
+        msg = MIMEMultipart("mixed")
+        msg.attach(alt)
+        for fname, ctype, data in attachments:
+            maintype, _, subtype = (ctype or "application/octet-stream").partition("/")
+            part = MIMEBase(maintype or "application", subtype or "octet-stream")
+            part.set_payload(data)
+            encoders.encode_base64(part)
+            part.add_header("Content-Disposition", "attachment", filename=fname or "attachment")
+            msg.attach(part)
+    else:
+        msg = alt
+
     msg["Subject"] = subject
     msg["From"] = formataddr((cfg.from_name, cfg.from_email))
     msg["To"] = formataddr((to_name or "", to_email))
@@ -147,7 +186,6 @@ def build_message(cfg: SmtpConfig, to_email: str, to_name: str | None, subject: 
     if cfg.list_unsubscribe and list_unsub:
         msg["List-Unsubscribe"] = f"<{list_unsub}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-    msg.attach(MIMEText(html, "html", "utf-8"))
     return msg
 
 
@@ -161,10 +199,11 @@ class Sender:
     def open(self):
         self.server = _connect(self.cfg)
 
-    def send(self, to_email: str, to_name: str | None, subject: str, html: str, list_unsub: str | None = None):
+    def send(self, to_email: str, to_name: str | None, subject: str, html: str,
+             list_unsub: str | None = None, text: str | None = None, attachments: list | None = None):
         if self.server is None:
             self.open()
-        msg = build_message(self.cfg, to_email, to_name, subject, html, list_unsub)
+        msg = build_message(self.cfg, to_email, to_name, subject, html, list_unsub, text, attachments)
         recipients = [to_email] + ([self.cfg.bcc] if self.cfg.bcc else [])
         self.server.sendmail(self.cfg.from_email, recipients, msg.as_string())
 

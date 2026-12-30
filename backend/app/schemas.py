@@ -221,6 +221,7 @@ class CampaignIn(BaseModel):
     name: str
     subject: str
     html_body: str
+    preheader: str = ""
     recipients: list[RecipientIn]
     mode: str = "stable"  # stable | rotate
     dry_run: bool = False
@@ -288,6 +289,8 @@ class CampaignOut(BaseModel):
     ab_test: bool = False
     ab_phase: str = "none"
     winner: str = ""
+    preheader: str = ""
+    attachment_name: str | None = None
 
     class Config:
         from_attributes = True

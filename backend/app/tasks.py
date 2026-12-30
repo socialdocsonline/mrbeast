@@ -34,6 +34,16 @@ def _track(body: str, cid: int, email: str, public_url: str) -> str:
     return body + f'<img src="{base}/o/{cid}/{quote(email)}/{tok}" width="1" height="1" alt="" style="display:none">'
 
 
+def _preheader(text: str) -> str:
+    """Hidden inbox-preview line: shows in the inbox list, invisible in the open email."""
+    safe = (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return (
+        '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;'
+        'opacity:0;color:transparent;height:0;width:0;font-size:1px;line-height:1px;">'
+        f"{safe}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>"
+    )
+
+
 def _unsub_link(srow, email: str, user_id) -> str:
     u = f"&u={user_id}" if user_id else ""
     return f"{srow.public_url}/api/unsubscribe?e={quote(email)}&t={unsub_token(email)}{u}"
@@ -87,6 +97,14 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
     track = campaign.track
     public_url = srow.public_url
     mode = campaign.mode
+    preheader = (campaign.preheader or "").strip()
+    attachments = None
+    if campaign.attachment_data:
+        attachments = [(
+            campaign.attachment_name or "attachment",
+            campaign.attachment_type or "application/octet-stream",
+            campaign.attachment_data,
+        )]
 
     def _render(job):
         """Pure: produce (subject, body, list_unsub) for one recipient. No DB."""
@@ -100,6 +118,8 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
         if track and public_url:
             body = _track(body, cid, email, public_url)
         body = _footer(body, email, srow, uid)
+        if preheader:
+            body = _preheader(preheader) + body
         list_unsub = _unsub_link(srow, email, uid) if public_url else None
         return subject, body, list_unsub
 
@@ -138,7 +158,7 @@ def _deliver(db, sender, campaign, recipients, srow, ai, use_ai, subj_fn):
             r.status = "sending"; db.commit()
             try:
                 if not campaign.dry_run:
-                    sender.send(r.email, r.name, subject, body, list_unsub)
+                    sender.send(r.email, r.name, subject, body, list_unsub, attachments=attachments)
                 r.status = "sent"; r.sent_at = dt.datetime.now(dt.timezone.utc); campaign.sent += 1
             except Exception as exc:  # noqa: BLE001
                 r.status = "failed"; r.error = f"{type(exc).__name__}: {exc}"; campaign.failed += 1

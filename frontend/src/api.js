@@ -67,6 +67,16 @@ export const api = {
   testAi: () => req("/ai/test", { method: "POST" }),
   aiSubjects: (payload) => req("/ai/subjects", { method: "POST", body: payload }),
   aiPolish: (payload) => req("/ai/polish", { method: "POST", body: payload }),
+  uploadAttachment: async (id, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${BASE}/campaigns/${id}/attachment`, {
+      method: "POST", headers: { Authorization: `Bearer ${token()}` }, body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Upload failed (${res.status})`);
+    return data;
+  },
   dnsCheck: (payload) => req("/deliverability/dns", { method: "POST", body: payload }),
   spamCheck: (payload) => req("/deliverability/spam", { method: "POST", body: payload }),
   listCheck: (payload) => req("/deliverability/list", { method: "POST", body: payload }),
