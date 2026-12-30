@@ -1,5 +1,6 @@
 """Create a campaign, enqueue it (now or scheduled), and watch it send."""
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -25,6 +26,32 @@ def _owned(db: Session, campaign_id: int, user: User) -> Campaign:
     if campaign is None or campaign.user_id != user.id:
         raise HTTPException(status_code=404, detail="Campaign not found.")
     return campaign
+
+
+def _render_samples(ai, mode, subject, html_body, pairs):
+    """Build preview items for (email, name) pairs. In Rotate mode the AI samples are
+    generated in parallel so the preview comes back fast instead of one-by-one.
+    Returns (items, note)."""
+    items: list[PreviewItem] = []
+    note = None
+    if mode == "rotate" and ai.get("enabled"):
+        workers = max(1, min(len(pairs), ai.get("concurrency", 10)))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            gens = list(ex.map(lambda p: rotate_preview(ai, subject, html_body, p[1]), pairs))
+        for (email, name), (gen, reason) in zip(pairs, gens):
+            if gen:
+                items.append(PreviewItem(email=email, name=name, subject=gen[0], html=gen[1], ai=True))
+            else:
+                note = f"Fell back to Stable — {reason}"
+                items.append(PreviewItem(email=email, name=name,
+                    subject=_merge(subject, name), html=_merge(html_body, name), ai=False))
+    else:
+        for email, name in pairs:
+            items.append(PreviewItem(email=email, name=name,
+                subject=_merge(subject, name), html=_merge(html_body, name), ai=False))
+        if mode == "rotate" and not ai.get("enabled"):
+            note = "AI is off — enable it in Settings to preview Rotate versions. Showing Stable."
+    return items, note
 
 
 @router.post("", response_model=CampaignOut)
@@ -110,22 +137,8 @@ def get_campaign(campaign_id: int, user: User = Depends(current_user), db: Sessi
 def preview_adhoc(body: AdhocPreviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generate a few real samples from unsaved compose content, before creating a campaign."""
     ai = resolve_ai(db, user.id)
-    items: list[PreviewItem] = []
-    note = None
-    for r in body.recipients[:3]:
-        name = r.name or name_from_email(r.email)
-        if body.mode == "rotate" and ai.get("enabled"):
-            gen, reason = rotate_preview(ai, body.subject, body.html_body, name)
-            if gen:
-                items.append(PreviewItem(email=r.email, name=name, subject=gen[0], html=gen[1], ai=True))
-                continue
-            note = f"Fell back to Stable — {reason}"
-        items.append(PreviewItem(
-            email=r.email, name=name,
-            subject=_merge(body.subject, name), html=_merge(body.html_body, name), ai=False,
-        ))
-    if body.mode == "rotate" and not ai.get("enabled"):
-        note = "AI is off — enable it in Settings to preview Rotate versions. Showing Stable."
+    pairs = [(r.email, r.name or name_from_email(r.email)) for r in body.recipients[:3]]
+    items, note = _render_samples(ai, body.mode, body.subject, body.html_body, pairs)
     return PreviewOut(items=items, note=note)
 
 
@@ -138,22 +151,8 @@ def preview_campaign(campaign_id: int, count: int = 3, user: User = Depends(curr
         .order_by(Recipient.id).limit(max(1, min(count, 5))).all()
     )
     ai = resolve_ai(db, user.id)
-    items: list[PreviewItem] = []
-    note = None
-    for r in recipients:
-        name = r.name or name_from_email(r.email)
-        if campaign.mode == "rotate" and ai.get("enabled"):
-            gen, reason = rotate_preview(ai, campaign.subject, campaign.html_body, name)
-            if gen:
-                items.append(PreviewItem(email=r.email, name=name, subject=gen[0], html=gen[1], ai=True))
-                continue
-            note = f"Fell back to Stable — {reason}"
-        items.append(PreviewItem(
-            email=r.email, name=name,
-            subject=_merge(campaign.subject, name), html=_merge(campaign.html_body, name), ai=False,
-        ))
-    if campaign.mode == "rotate" and not ai.get("enabled"):
-        note = "AI is off — turn it on in Settings to see Rotate versions. Showing Stable preview."
+    pairs = [(r.email, r.name or name_from_email(r.email)) for r in recipients]
+    items, note = _render_samples(ai, campaign.mode, campaign.subject, campaign.html_body, pairs)
     return PreviewOut(items=items, note=note)
 
 
