@@ -44,6 +44,22 @@ docker-compose.yml                                   — runs the whole stack
    with **Dry run** ticked — it processes the whole campaign and sends nothing. When
    you're happy, untick it and send for real.
 
+## AI provider settings
+
+The dashboard supports OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek,
+xAI (Grok), Groq, Fireworks AI, Oathbreaker AI and NoMask AI. Select a provider in
+**Settings**, confirm an available model ID, enter that provider's API key,
+save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
+Model availability and API usage charges depend on your provider and account.
+
+Each user has one active provider and an encrypted key. Changing providers
+clears the old key unless you supply a replacement, so a key cannot accidentally
+be reused on a different service. No database schema migration is required.
+
+Offline backend tests (install backend requirements first): `cd backend && python -m unittest discover -s tests -v`.
+Frontend provider-catalog tests: `cd frontend && node --test tests/aiProviders.test.js`.
+These tests use mock responses and do not consume API credits.
+
 ## The engine, in one breath
 
 Every recipient is a row that moves `pending → sending → sent`. The worker only ever

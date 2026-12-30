@@ -15,8 +15,7 @@ from sqlalchemy.orm import Session
 
 from .crypto import decrypt
 from .models import Setting
-
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+from .ai_providers import build_request as _build_request, default_model as _default_model
 
 # Local parts that aren't real names -> use a neutral greeting instead of guessing.
 _GENERIC_LOCALS = {
@@ -87,87 +86,44 @@ def resolve_ai(db: Session, user_id: int | None = None):
     if row is None:
         return {"enabled": False, "model": "claude-haiku-5-5", "key": ""}
     provider = getattr(row, "ai_provider", "anthropic") or "anthropic"
+    try:
+        model = row.ai_model or _default_model(provider)
+    except ValueError:
+        model = row.ai_model or ""
     return {
         "enabled": row.ai_enabled,
         "provider": provider,
-        "model": row.ai_model or _default_model(provider),
+        "model": model,
         "key": decrypt(row.ai_api_key_enc),
         "concurrency": max(1, min(getattr(row, "ai_concurrency", 10) or 10, 32)),
     }
 
 
-# OpenAI-compatible providers all speak the /chat/completions format; only the base URL
-# and default model differ.
-_OPENAI_COMPATIBLE = {
-    "openai": "https://api.openai.com/v1",
-    "mistral": "https://api.mistral.ai/v1",
-    "deepseek": "https://api.deepseek.com/v1",
-}
-
-
-def _default_model(provider: str) -> str:
-    return {
-        "openai": "gpt-4o-mini",
-        "gemini": "gemini-1.5-flash",
-        "mistral": "mistral-small-latest",
-        "deepseek": "deepseek-chat",
-    }.get(provider, "claude-haiku-5-5")
-
-
-def _build_request(provider: str, key: str, model: str, system: str, user: str):
-    """(url, headers, json_body, extract_fn) for the chosen provider, so the rest of the
-    engine is provider-agnostic. Each provider enforces its own content policies."""
-    if provider in _OPENAI_COMPATIBLE:
-        return (
-            f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
-            {"Authorization": f"Bearer {key}", "content-type": "application/json"},
-            {"model": model, "max_tokens": 3000,
-             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
-            lambda d: ((d.get("choices") or [{}])[0].get("message", {}) or {}).get("content", "") or "",
-        )
-    if provider == "gemini":
-        def _gex(d):
-            cands = d.get("candidates") or []
-            if not cands:
-                return ""
-            parts = (cands[0].get("content") or {}).get("parts") or []
-            return "".join(p.get("text", "") for p in parts)
-        return (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
-            {"content-type": "application/json"},
-            {"system_instruction": {"parts": [{"text": system}]},
-             "contents": [{"role": "user", "parts": [{"text": user}]}],
-             "generationConfig": {"maxOutputTokens": 3000}},
-            _gex,
-        )
-    return (
-        ANTHROPIC_URL,
-        {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        {"model": model, "max_tokens": 3000, "system": system,
-         "messages": [{"role": "user", "content": user}]},
-        lambda d: "".join(p.get("text", "") for p in d.get("content", []) if p.get("type") == "text"),
-    )
-
-
 def _call_ai_verbose(ai: dict, system: str, user: str):
-    """Returns (text, error). Works across Anthropic / OpenAI / Gemini. Retries transient
+    """Returns (text, error) for supported providers. Retries transient
     rate-limit/overload (429/503/529) with backoff so high concurrency stays stable."""
     if not ai.get("key"):
         return None, "No AI key saved."
     provider = ai.get("provider", "anthropic")
-    model = ai.get("model") or _default_model(provider)
-    url, headers, body, extract = _build_request(provider, ai["key"], model, system, user)
+    try:
+        model = ai.get("model") or _default_model(provider)
+        url, headers, body, extract = _build_request(provider, ai["key"], model, system, user)
+    except ValueError as exc:
+        return None, str(exc)
     last_detail = "unknown error"
     for attempt in range(4):
         try:
-            resp = requests.post(url, headers=headers, json=body, timeout=60)
+            resp = requests.post(url, headers=headers, json=body, timeout=60, allow_redirects=False)
             if resp.status_code == 200:
-                return (extract(resp.json()) or ""), None
+                text = extract(resp.json()) or ""
+                if not text.strip():
+                    return None, "The selected model returned no text."
+                return text, None
             try:
                 msg = resp.json().get("error", {}).get("message", "")
             except Exception:  # noqa: BLE001
                 msg = (resp.text or "")[:200]
-            last_detail = f"HTTP {resp.status_code}: {msg}"
+            last_detail = f"HTTP {resp.status_code}: {msg}".replace(ai["key"], "[redacted]")
             if resp.status_code in (429, 503, 529):
                 # Respect Retry-After if present, else exponential backoff with jitter.
                 try:
@@ -180,7 +136,7 @@ def _call_ai_verbose(ai: dict, system: str, user: str):
             print(f"[rotate] AI {last_detail}", flush=True)
             return None, last_detail
         except Exception as exc:  # noqa: BLE001
-            last_detail = f"{type(exc).__name__}: {exc}"
+            last_detail = f"{type(exc).__name__}: {exc}".replace(ai["key"], "[redacted]")
             print(f"[rotate] AI call error: {last_detail} — retry {attempt+1}/3", flush=True)
             time.sleep((2 ** attempt) + random.uniform(0, 0.5))
     return None, last_detail
@@ -199,7 +155,10 @@ def ai_diagnostics(ai: dict) -> tuple[bool, str]:
     if not ai.get("key"):
         return False, "No AI key saved. Paste your API key for the selected provider and save."
     provider = ai.get("provider", "anthropic")
-    model = ai.get("model") or _default_model(provider)
+    try:
+        model = ai.get("model") or _default_model(provider)
+    except ValueError as exc:
+        return False, str(exc)
     text, err = _call_ai_verbose(ai, "You are a connectivity check.", "Reply with the single word: OK")
     if err is None:
         return True, f"Connected — {provider} ({model}) is responding. Rotate mode is ready. 🚀"

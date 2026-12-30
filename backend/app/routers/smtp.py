@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User, SmtpAccount
 from ..crypto import encrypt
+from ..ai_providers import SUPPORTED_PROVIDERS, default_model, key_for_selection
 from ..schemas import (
     SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn, SmtpAccountIn, SmtpAccountOut,
 )
@@ -60,7 +61,10 @@ def get_settings_route(user: User = Depends(current_user), db: Session = Depends
 
 @router.put("/settings", response_model=SmtpSettingsOut)
 def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if body.ai_provider not in SUPPORTED_PROVIDERS:
+        raise HTTPException(status_code=422, detail="Unsupported AI provider.")
     row = get_or_create_settings(db, user.id)
+    previous_provider = getattr(row, "ai_provider", "anthropic") or "anthropic"
     row.smtp_host = body.smtp_host.strip()
     row.smtp_port = body.smtp_port
     row.smtp_user = body.smtp_user.strip()
@@ -71,8 +75,8 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     row.batch_size = max(1, body.batch_size)
     row.pause_seconds = max(0, body.pause_seconds)
     row.ai_enabled = body.ai_enabled
-    row.ai_provider = body.ai_provider if body.ai_provider in ("anthropic", "openai", "gemini", "mistral", "deepseek") else "anthropic"
-    row.ai_model = body.ai_model.strip()
+    row.ai_provider = body.ai_provider
+    row.ai_model = body.ai_model.strip() or default_model(body.ai_provider)
     row.ai_concurrency = max(1, min(body.ai_concurrency, 32))
     row.append_unsubscribe = body.append_unsubscribe
     row.footer_text = body.footer_text
@@ -81,11 +85,12 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     row.reply_to = body.reply_to.strip()
     row.bcc = body.bcc.strip()
     row.list_unsubscribe = body.list_unsubscribe
-    # Only overwrite a secret when a new one is actually provided.
+    # Keep existing SMTP secret unless a replacement is supplied.
     if body.smtp_password:
         row.smtp_password_enc = encrypt(body.smtp_password)
-    if body.ai_api_key:
-        row.ai_api_key_enc = encrypt(body.ai_api_key)
+    row.ai_api_key_enc = key_for_selection(
+        previous_provider, row.ai_api_key_enc, body.ai_provider, body.ai_api_key, encrypt,
+    )
     db.commit()
     db.refresh(row)
     return _to_out(row)

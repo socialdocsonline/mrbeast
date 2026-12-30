@@ -1,21 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-
-const DEFMODEL = {
-  anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini", gemini: "gemini-1.5-flash",
-  mistral: "mistral-small-latest", deepseek: "deepseek-chat",
-};
-const PROVIDER_LABEL = {
-  anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini", mistral: "Mistral", deepseek: "DeepSeek",
-};
-const KEY_HINT = {
-  anthropic: "sk-ant-...", openai: "sk-...", gemini: "AIza...", mistral: "key...", deepseek: "sk-...",
-};
+import { AI_PROVIDERS, getAiProvider } from "../aiProviders";
 
 export default function Settings() {
   const [f, setF] = useState(null);
   const [aiKey, setAiKey] = useState("");
   const [hasAiKey, setHasAiKey] = useState(false);
+  const [savedAiProvider, setSavedAiProvider] = useState("anthropic");
+  const [savedAiModel, setSavedAiModel] = useState("");
+  const [savedAiEnabled, setSavedAiEnabled] = useState(false);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -32,17 +25,20 @@ export default function Settings() {
   const [pwMsg, setPwMsg] = useState("");
 
   useEffect(() => {
-    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); }).catch((e) => setErr(e.message));
+    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); }).catch((e) => setErr(e.message));
     api.me().then((u) => setTwoFA(u.totp_enabled)).catch(() => {});
   }, []);
 
-  const set = (k, v) => { setF({ ...f, [k]: v }); setSaved(false); };
+  const set = (k, v) => {
+    setF({ ...f, [k]: v }); setSaved(false);
+    if (k === "ai_model" || k === "ai_enabled") setAiTest(null);
+  };
 
   const save = async () => {
-    setBusy(true); setErr(""); setSaved(false);
+    setBusy(true); setErr(""); setSaved(false); setAiTest(null);
     try {
       const s = await api.saveSettings({ ...f, smtp_password: null, ai_api_key: aiKey || null });
-      setF(s); setHasAiKey(s.has_ai_key); setAiKey(""); setSaved(true);
+      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey(""); setSaved(true);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };
@@ -69,6 +65,18 @@ export default function Settings() {
 
   if (!f) return <div className="card">Loading settings…</div>;
 
+  const selected = getAiProvider(f.ai_provider);
+  const providerChanged = savedAiProvider !== selected.id;
+  const hasSelectedAiKey = hasAiKey && !providerChanged;
+  const aiConfigChanged = providerChanged || f.ai_model !== savedAiModel || f.ai_enabled !== savedAiEnabled || Boolean(aiKey.trim());
+  const selectProvider = (id) => {
+    const next = getAiProvider(id);
+    setF({ ...f, ai_provider: next.id, ai_model: next.model });
+    setAiKey("");
+    setAiTest(null);
+    setSaved(false);
+  };
+
   return (
     <div className="grid" style={{ gap: 20 }}>
       <div className="card">
@@ -81,28 +89,23 @@ export default function Settings() {
 
         <h3 style={{ marginTop: 24, fontSize: 15 }}>🧠 Rotate AI (per-customer writing)</h3>
         <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)" }}>
-          <input type="checkbox" checked={f.ai_enabled} onChange={(e) => set("ai_enabled", e.target.checked)} style={{ width: 16 }} />
+          <input type="checkbox" disabled={busy || aiTesting} checked={f.ai_enabled} onChange={(e) => set("ai_enabled", e.target.checked)} style={{ width: 16 }} />
           Enable Rotate mode (AI writes a personal email per customer)
         </label>
         <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <div>
             <label>AI provider</label>
-            <select value={f.ai_provider || "anthropic"}
-              onChange={(e) => setF({ ...f, ai_provider: e.target.value, ai_model: DEFMODEL[e.target.value] })}>
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="openai">OpenAI (ChatGPT)</option>
-              <option value="gemini">Google (Gemini)</option>
-              <option value="mistral">Mistral</option>
-              <option value="deepseek">DeepSeek</option>
+            <select value={selected.id} disabled={busy || aiTesting} onChange={(e) => selectProvider(e.target.value)}>
+              {AI_PROVIDERS.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
             </select>
           </div>
           <div>
             <label>Model</label>
-            <input value={f.ai_model} onChange={(e) => set("ai_model", e.target.value)} placeholder={DEFMODEL[f.ai_provider || "anthropic"]} />
+            <input value={f.ai_model} disabled={busy || aiTesting} onChange={(e) => set("ai_model", e.target.value)} placeholder={selected.model} />
           </div>
           <div>
-            <label>{PROVIDER_LABEL[f.ai_provider || "anthropic"]} API key {hasAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label>
-            <input type="password" value={aiKey} onChange={(e) => setAiKey(e.target.value)} placeholder={hasAiKey ? "stored" : KEY_HINT[f.ai_provider || "anthropic"]} />
+            <label>{selected.label} API key {hasSelectedAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label>
+            <input type="password" disabled={busy || aiTesting} value={aiKey} onChange={(e) => { setAiKey(e.target.value); setAiTest(null); setSaved(false); }} placeholder={hasSelectedAiKey ? "stored" : selected.keyHint} autoComplete="new-password" />
           </div>
           <div>
             <label>Speed — AI writers at once ({f.ai_concurrency || 10})</label>
@@ -114,11 +117,12 @@ export default function Settings() {
           </div>
         </div>
         <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
-          Switching provider? Paste that provider's API key above and Save. Keys: Anthropic console.anthropic.com · OpenAI platform.openai.com · Gemini aistudio.google.com · Mistral console.mistral.ai · DeepSeek platform.deepseek.com
+          <a href={selected.website} target="_blank" rel="noopener noreferrer">Get a {selected.label} API key</a>.
+          {providerChanged ? " Switching provider replaces the existing saved key. Paste the new provider's key before saving." : " Your key is stored encrypted and is only used with this provider."}
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <button className="btn ghost" onClick={testAi} disabled={aiTesting}>{aiTesting ? "Testing…" : "Test AI key"}</button>
-          <span className="muted" style={{ fontSize: 12 }}>Tests the saved key — if you just pasted a new one, Save first.</span>
+          <button className="btn ghost" onClick={testAi} disabled={aiTesting || busy || aiConfigChanged}>{aiTesting ? "Testing…" : "Test AI key"}</button>
+          <span className="muted" style={{ fontSize: 12 }}>{aiConfigChanged ? "Save your AI settings before testing." : "Tests the saved AI configuration."}</span>
         </div>
         {aiTest && (
           <div className={aiTest.ok ? "muted" : "err"} style={{ fontSize: 13, marginTop: 8, color: aiTest.ok ? "var(--good)" : undefined }}>
