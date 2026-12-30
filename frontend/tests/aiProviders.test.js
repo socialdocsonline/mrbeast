@@ -1,0 +1,21 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AI_PROVIDERS, getAiProvider } from "../src/aiProviders.js";
+
+test("provider choices match the requested order and exact IDs", () => {
+  assert.deepEqual(AI_PROVIDERS.map(p => p.id), [
+    "openai", "anthropic", "gemini", "mistral", "deepseek",
+    "xai", "groq", "fireworks", "oathbreaker", "nomask",
+  ]);
+  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 10);
+});
+
+test("every provider has an editable model default, credentials hint and HTTPS website", () => {
+  for (const p of AI_PROVIDERS) {
+    assert.equal(getAiProvider(p.id), p);
+    assert.ok(p.model.length > 0 && p.model.length <= 80);
+    assert.ok(p.keyHint.length > 0);
+    assert.equal(new URL(p.website).protocol, "https:");
+  }
+  assert.equal(getAiProvider(undefined).id, "anthropic");
+});

@@ -47,10 +47,10 @@ class SmtpSettingsIn(BaseModel):
     batch_size: int = 30
     pause_seconds: int = 10
     ai_enabled: bool = False
-    ai_provider: str = "anthropic"  # anthropic | openai | gemini
-    ai_model: str = "claude-haiku-5-5"
+    ai_provider: str = "anthropic"  # validated against ai_providers.SUPPORTED_PROVIDERS
+    ai_model: str = ""  # blank = selected provider default
     ai_concurrency: int = 10
-    ai_api_key: str | None = None  # blank/omitted = keep the stored one
+    ai_api_key: str | None = None  # blank = keep only if provider is unchanged
     append_unsubscribe: bool = True
     footer_text: str = ""
     public_url: str = ""
