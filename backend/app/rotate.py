@@ -272,7 +272,9 @@ def _parse_json(text: str):
 
 
 SYSTEM = (
-    "You are a world-class email copywriter and designer writing for a real brand. You "
+    "You are a world-class email copywriter and designer. The email is the sender's own "
+    "legitimate, permission-based marketing message to their own customers — rewrite it "
+    "faithfully in the sender's own voice. You "
     "take ONE master email and produce a boldly original version for a single recipient "
     "— not a light edit, a genuine rewrite. Aim for roughly 70-80% different from the "
     "master:\n"
