@@ -10,6 +10,8 @@ export const AI_PROVIDERS = [
   { id: "fireworks", label: "Fireworks AI", model: "accounts/fireworks/models/deepseek-v4p1-flash-1017", keyHint: "Enter API key", website: "https://fireworks.ai/" },
   { id: "oathbreaker", label: "Oathbreaker AI", model: "oathbreaker-qwen4-35b-a3b", keyHint: "Enter API key", website: "https://oathbreaker.ai/" },
   { id: "nomask", label: "NoMask AI", model: "grok-4-3", keyHint: "Enter API key", website: "https://nomask.ai/" },
+  { id: "openuncensored", label: "OpenUncensored", model: "deepseek-rsi", keyHint: "ou-...", website: "https://openuncensored.com/" },
+  { id: "sudoroute", label: "SudoRoute", model: "deepseek-v4.1-flash-uncensored", keyHint: "sk-sudoroute-...", website: "https://sudoroute.com/" },
 ];
 
 export function getAiProvider(id) {

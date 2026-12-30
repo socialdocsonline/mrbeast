@@ -16,6 +16,8 @@ DEFAULT_MODELS = {
     "fireworks": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
     "oathbreaker": "oathbreaker-qwen4-35b-a3b",
     "nomask": "grok-4-3",
+    "openuncensored": "deepseek-rsi",
+    "sudoroute": "deepseek-v4.1-flash-uncensored",
 }
 SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
 
@@ -27,10 +29,14 @@ _OPENAI_COMPATIBLE = {
     "fireworks": "https://api.fireworks.ai/inference/v1",
     "oathbreaker": "https://oathbreaker.ai/v1",
     "nomask": "https://api.nomask.ai/v1",
+    "openuncensored": "https://api.openuncensored.com/v1",
+    "sudoroute": "https://api.sudoroute.com/v1",
 }
 
 # Supplement provider-specific content policies for newly supported services.
-_NEW_PROVIDERS = frozenset(("xai", "groq", "fireworks", "oathbreaker", "nomask"))
+_NEW_PROVIDERS = frozenset((
+    "xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute",
+))
 _ACCEPTABLE_USE = (
     "Only assist with lawful, consent-based communications. Do not generate "
     "deceptive impersonation, phishing, spam, credential or payment theft, "

@@ -47,7 +47,8 @@ docker-compose.yml                                   — runs the whole stack
 ## AI provider settings
 
 The dashboard supports OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek,
-xAI (Grok), Groq, Fireworks AI, Oathbreaker AI and NoMask AI. Select a provider in
+xAI (Grok), Groq, Fireworks AI, Oathbreaker AI, NoMask AI, OpenUncensored and
+SudoRoute. Select a provider in
 **Settings**, confirm an available model ID, enter that provider's API key,
 save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
 Model availability and API usage charges depend on your provider and account.

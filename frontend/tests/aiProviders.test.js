@@ -5,9 +5,9 @@ import { AI_PROVIDERS, getAiProvider } from "../src/aiProviders.js";
 test("provider choices match the requested order and exact IDs", () => {
   assert.deepEqual(AI_PROVIDERS.map(p => p.id), [
     "openai", "anthropic", "gemini", "mistral", "deepseek",
-    "xai", "groq", "fireworks", "oathbreaker", "nomask",
+    "xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute",
   ]);
-  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 10);
+  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 12);
 });
 
 test("every provider has an editable model default, credentials hint and HTTPS website", () => {
