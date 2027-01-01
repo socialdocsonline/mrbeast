@@ -18,6 +18,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -266,6 +267,10 @@ class SenderPool:
         self.entries = entries
         self.senders = [Sender(e["cfg"]) for e in entries]
         self.counts = [(e["account"].sent_today if e["account"] else 0) for e in entries]
+        # Each account's count as last saved to the database, so only the sends made
+        # since then are added on the next save.
+        self.saved = {e["account"].id: cnt for e, cnt in zip(entries, self.counts) if e["account"] is not None}
+        self.counted_on = dt.date.today().isoformat()
         self.cooldown = [0.0] * len(entries)
         self.rr = 0
 
@@ -297,13 +302,29 @@ class SenderPool:
             raise
 
     def persist(self, db):
-        """Write each account's running daily count back to the DB."""
+        """Add each account's sends since the last save to its daily count in the
+        database. The sends are added to the stored count, not written as a total, so
+        two campaigns sending through the same accounts at once do not overwrite each
+        other's counts."""
         today = dt.date.today().isoformat()
         for e, cnt in zip(self.entries, self.counts):
             a = e["account"]
-            if a is not None:
-                a.sent_today = cnt
-                a.sent_date = today
+            if a is None:
+                continue
+            made = cnt - self.saved[a.id]
+            if made <= 0:
+                continue
+            if today != self.counted_on:
+                # The day changed while sending: what was stored belongs to yesterday.
+                db.execute(text(
+                    "UPDATE smtp_accounts SET sent_today = :made, sent_date = :day WHERE id = :id"
+                ), {"made": made, "day": today, "id": a.id})
+                self.counted_on = today
+            else:
+                db.execute(text(
+                    "UPDATE smtp_accounts SET sent_today = sent_today + :made, sent_date = :day WHERE id = :id"
+                ), {"made": made, "day": today, "id": a.id})
+            self.saved[a.id] = cnt
         db.commit()
 
     def close(self):

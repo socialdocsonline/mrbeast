@@ -47,11 +47,14 @@ class Campaign(Base):
     attachment_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     mode: Mapped[str] = mapped_column(String(20), default="stable")  # stable | rotate (rotate = Phase 4)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|queued|sending|paused|done|stopped
+    # Which job is sending this campaign right now. A job that finds this value changed
+    # knows another job has taken over (after a stop and a new send) and steps aside.
+    run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
 
     throttle_per_second: Mapped[int] = mapped_column(Integer, default=10)
-    batch_size: Mapped[int] = mapped_column(Integer, default=30)
-    pause_seconds: Mapped[int] = mapped_column(Integer, default=10)
+    batch_size: Mapped[int] = mapped_column(Integer, default=150)
+    pause_seconds: Mapped[int] = mapped_column(Integer, default=2)
 
     total: Mapped[int] = mapped_column(Integer, default=0)
     sent: Mapped[int] = mapped_column(Integer, default=0)
@@ -113,8 +116,8 @@ class Setting(Base):
     from_name: Mapped[str] = mapped_column(String(200), default="Pluto")
 
     throttle_per_second: Mapped[int] = mapped_column(Integer, default=10)
-    batch_size: Mapped[int] = mapped_column(Integer, default=30)
-    pause_seconds: Mapped[int] = mapped_column(Integer, default=10)
+    batch_size: Mapped[int] = mapped_column(Integer, default=150)
+    pause_seconds: Mapped[int] = mapped_column(Integer, default=2)
 
     # AI (Rotate mode) — also dashboard-managed, key encrypted at rest
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

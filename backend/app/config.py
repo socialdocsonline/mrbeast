@@ -26,10 +26,11 @@ class Settings(BaseSettings):
     from_email: str = ""
     from_name: str = "Pluto"
 
-    # Sending guardrails (defaults stay well under typical provider limits)
+    # Sending guardrails (also editable from the dashboard). At these defaults the engine
+    # sends at the throttle for 150 emails, rests 2 seconds, and repeats.
     throttle_per_second: int = 10
-    batch_size: int = 30
-    pause_seconds: int = 10
+    batch_size: int = 150
+    pause_seconds: int = 2
 
     # Dashboard origin for CORS
     cors_origins: str = "http://localhost:5173"
