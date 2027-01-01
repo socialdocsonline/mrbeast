@@ -28,6 +28,16 @@ services:
     depends_on: [db, redis]
     restart: unless-stopped
 
+  # A second worker, so two campaigns can send at the same time. Each worker takes one
+  # campaign at a time; add more copies of this service to run more at once. Campaigns
+  # running at the same time share the same sending accounts, so add up their speeds.
+  worker2:
+    build: ./backend
+    command: python -m app.worker
+    env_file: ./backend/.env
+    depends_on: [db, redis]
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend

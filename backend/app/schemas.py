@@ -50,8 +50,8 @@ class SmtpSettingsIn(BaseModel):
     from_email: str = ""
     from_name: str = "Pluto"
     throttle_per_second: int = 10
-    batch_size: int = 30
-    pause_seconds: int = 10
+    batch_size: int = 150
+    pause_seconds: int = 2
     ai_enabled: bool = False
     ai_provider: str = "anthropic"  # validated against ai_providers.SUPPORTED_PROVIDERS
     ai_model: str = ""  # blank = selected provider default

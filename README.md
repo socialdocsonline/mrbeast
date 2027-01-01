@@ -87,6 +87,34 @@ holds you under your provider's per-second limit, and a batch pause runs every N
 sends. A failed send closes the bad connection and briefly cools that provider down
 instead of hammering it.
 
+Emails go out as they become ready, so one slow AI rewrite does not hold up the
+emails behind it.
+
+## Speed
+
+Three settings control the pace (in the dashboard's settings, or `THROTTLE_PER_SECOND`,
+`BATCH_SIZE` and `PAUSE_SECONDS` when the first settings row is created):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Emails per second | 10 | Top speed. |
+| Batch size | 150 | How many emails go out before a pause. |
+| Pause between batches | 2 seconds | How long the engine waits after each batch. |
+
+At these defaults the engine sends at the throttle for 150 emails, rests 2 seconds
+and repeats. Stay under the per-second limit your email provider allows.
+
+More ways to send faster:
+
+- **More sending accounts.** A campaign is spread across every extra SMTP account
+  you add, each with its own daily cap.
+- **AI concurrency** (10 by default, 32 at most). How many Rotate emails are written
+  at once.
+- **More workers.** `docker-compose.yml` starts two background workers, so two
+  campaigns send at the same time. Copy the `worker2` service to run more at once.
+  Campaigns running at the same time share the same sending accounts, so add up
+  their speeds and keep the total under your provider's limit.
+
 ## On your VPS
 
 - Put it behind a reverse proxy (Caddy or Nginx) with HTTPS on `mail.yourdomain.com`.
