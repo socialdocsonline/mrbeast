@@ -198,7 +198,7 @@ export default function Compose({ draft, setDraft }) {
         </div>
         {mode === "rotate" && (
           <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>
-            The AI rewrites &amp; restyles per customer. Links, prices and dates stay locked.
+            The AI gives each customer a different design (a new look each time, rotating through 12 designs) and keeps your message, offer and facts. Links, prices and dates stay locked.
           </div>
         )}
 

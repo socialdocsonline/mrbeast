@@ -11,8 +11,12 @@ complaint handling. Campaigns run in one of two modes:
 
 - **Stable** sends the same email to everyone through a throttled, per-provider-paced,
   crash-safe engine.
-- **Rotate** has an AI write a personal version of the email for each recipient, with
-  links, prices and dates locked so they cannot be altered.
+- **Rotate** has an AI rebuild the email for each recipient with a different look. Each
+  email takes the next of 12 designs in a fixed rotation, so neighbouring emails never
+  share one, and the message, offer and facts stay the same. Links, prices and dates are
+  locked so they cannot be altered. A result that keeps too much of the original's styling
+  is asked for again and, if it still looks like the original, is replaced by the Stable
+  copy.
 
 ## What's inside
 
@@ -55,7 +59,8 @@ docker-compose.yml                               — runs the whole stack
 
 The dashboard supports OpenAI, Anthropic (Claude), DeepSeek, Oathbreaker AI,
 OpenUncensored, SudoRoute, Venice AI, Featherless, Abliteration.ai,
-Uncensored.com, Cleus, NanoGPT and NoMask AI. Select a provider in
+Uncensored.com, Cleus, NanoGPT, NoMask AI, Chutes, ArliAI, Gab AI, OpenRouter
+and NagaAI. Select a provider in
 **Settings**, confirm an available model ID, enter that provider's API key,
 save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
 Model availability and API usage charges depend on your provider and account.

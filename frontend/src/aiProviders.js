@@ -13,6 +13,11 @@ export const AI_PROVIDERS = [
   { id: "cleus", label: "Cleus", model: "deepseek-v4.1-flash-abliterated", keyHint: "clsk_live-...", website: "https://cleus.ai/developers" },
   { id: "nanogpt", label: "NanoGPT", model: "z-ai/glm-5.3", keyHint: "Enter NanoGPT API key", website: "https://nano-gpt.com/api" },
   { id: "nomask", label: "NoMask AI", model: "deepseek-v4-1-flash-1214-abliterated", keyHint: "Enter NoMask API key", website: "https://docs.nomask.ai/" },
+  { id: "chutes", label: "Chutes", model: "dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED-TEE", keyHint: "Enter Chutes API key", website: "https://chutes.ai/docs/" },
+  { id: "arliai", label: "ArliAI", model: "Qwen3.8-27B-Derestricted", keyHint: "Enter ArliAI API key", website: "https://arliai.com/docs/api" },
+  { id: "gab", label: "Gab AI", model: "deepseek-v4-1-flash-abliterated", keyHint: "Enter Gab API key", website: "https://gab.ai/docs/api" },
+  { id: "openrouter", label: "OpenRouter", model: "thedrummer/cydonia-24b-v4.1", keyHint: "Enter OpenRouter API key", website: "https://openrouter.ai/docs/api-reference/overview" },
+  { id: "naga", label: "NagaAI", model: "thedrummer/cydonia-24b-v4.1", keyHint: "Enter NagaAI API key", website: "https://docs.naga.ac" },
 ];
 
 export function getAiProvider(id) {

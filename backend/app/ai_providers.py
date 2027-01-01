@@ -22,6 +22,11 @@ DEFAULT_MODELS = {
     "cleus": "deepseek-v4.1-flash-abliterated",
     "nanogpt": "z-ai/glm-5.3",
     "nomask": "deepseek-v4-1-flash-1214-abliterated",
+    "chutes": "dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED-TEE",
+    "arliai": "Qwen3.8-27B-Derestricted",
+    "gab": "deepseek-v4-1-flash-abliterated",
+    "openrouter": "thedrummer/cydonia-24b-v4.1",
+    "naga": "thedrummer/cydonia-24b-v4.1",
 }
 SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
 
@@ -40,6 +45,11 @@ _OPENAI_COMPATIBLE = {
     "cleus": "https://api.cleus.ai/v1",
     "nanogpt": "https://api.nano-gpt.com/api/v1",
     "nomask": "https://api.nomask.ai/v1",
+    "chutes": "https://llm.chutes.ai/v1",
+    "arliai": "https://api.arliai.com/v1",
+    "gab": "https://gab.ai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "naga": "https://api.naga.ac/v1",
 }
 
 # Providers that take the API key in a header of their own instead of the usual
@@ -52,6 +62,7 @@ _KEY_HEADERS = {
 _NEW_PROVIDERS = frozenset((
     "oathbreaker", "openuncensored", "sudoroute", "venice", "featherless",
     "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
+    "chutes", "arliai", "gab", "openrouter", "naga",
 ))
 _ACCEPTABLE_USE = (
     "Only assist with lawful, consent-based communications. Do not generate "

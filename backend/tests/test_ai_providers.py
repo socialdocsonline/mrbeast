@@ -13,6 +13,8 @@ class AiProviderTests(unittest.TestCase):
         "venice": "api.venice.ai", "featherless": "api.featherless.ai",
         "abliteration": "api.abliteration.ai", "uncensoredcom": "api.uncensored.com",
         "cleus": "api.cleus.ai", "nanogpt": "api.nano-gpt.com", "nomask": "api.nomask.ai",
+        "chutes": "llm.chutes.ai", "arliai": "api.arliai.com", "gab": "gab.ai",
+        "openrouter": "openrouter.ai", "naga": "api.naga.ac",
     }
     endpoints = {
         "openai": "https://api.openai.com/v1/chat/completions",
@@ -28,6 +30,11 @@ class AiProviderTests(unittest.TestCase):
         "cleus": "https://api.cleus.ai/v1/chat/completions",
         "nanogpt": "https://api.nano-gpt.com/api/v1/chat/completions",
         "nomask": "https://api.nomask.ai/v1/chat/completions",
+        "chutes": "https://llm.chutes.ai/v1/chat/completions",
+        "arliai": "https://api.arliai.com/v1/chat/completions",
+        "gab": "https://gab.ai/v1/chat/completions",
+        "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+        "naga": "https://api.naga.ac/v1/chat/completions",
     }
     # These providers take the key in a header of their own rather than "Bearer".
     key_headers = {"anthropic": "x-api-key", "uncensoredcom": "X-Api-Key"}
@@ -35,7 +42,7 @@ class AiProviderTests(unittest.TestCase):
     def test_exact_provider_list(self):
         self.assertEqual(SUPPORTED_PROVIDERS, set(self.hosts))
         self.assertEqual(set(self.endpoints), set(self.hosts))
-        self.assertEqual(len(DEFAULT_MODELS), 13)
+        self.assertEqual(len(DEFAULT_MODELS), 18)
         for provider in self.hosts:
             self.assertTrue(default_model(provider))
 

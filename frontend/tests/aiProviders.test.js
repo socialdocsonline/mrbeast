@@ -6,8 +6,9 @@ test("provider choices match the requested order and exact IDs", () => {
   assert.deepEqual(AI_PROVIDERS.map(p => p.id), [
     "openai", "anthropic", "deepseek", "oathbreaker", "openuncensored", "sudoroute", "venice",
     "featherless", "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
+    "chutes", "arliai", "gab", "openrouter", "naga",
   ]);
-  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 13);
+  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 18);
 });
 
 test("every provider has an editable model default, credentials hint and HTTPS website", () => {
