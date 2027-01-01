@@ -37,7 +37,11 @@ def _render_samples(ai, mode, subject, html_body, pairs):
     if mode == "rotate" and ai.get("enabled"):
         workers = max(1, min(len(pairs), ai.get("concurrency", 10)))
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            gens = list(ex.map(lambda p: rotate_preview(ai, subject, html_body, p[1]), pairs))
+            # Each sample takes the next design in the rotation, as real sends do.
+            gens = list(ex.map(
+                lambda i: rotate_preview(ai, subject, html_body, pairs[i][1], turn=i),
+                range(len(pairs)),
+            ))
         for (email, name), (gen, reason) in zip(pairs, gens):
             if gen:
                 items.append(PreviewItem(email=email, name=name, subject=gen[0], html=gen[1], ai=True))
