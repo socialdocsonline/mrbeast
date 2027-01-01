@@ -1,20 +1,25 @@
-# Mr Beast by Pluto — Phase 1
+# Mr Beast by Pluto
 
 A self-hosted email platform you run on your own VPS. It sends through **any valid
 SMTP credentials** — AWS SES, Gmail/Workspace, Mailgun, Postmark, your own mail
-server — with no code change. **Phase 1** is the foundation: secure login (with 2FA),
-an SMTP connection test, and **Stable-mode** campaigns sent through a throttled,
-per-provider-paced, crash-safe engine — with a **dry-run** mode so you can prove a
-run before a single real email leaves.
+server — with no code change.
 
-Rotate (the AI that writes a personal email per customer) is Phase 4 in the proposal.
+It has secure login (with 2FA), several users each with their own SMTP, AI key and
+campaigns, scheduling and stop, a **dry-run** mode so you can prove a run before a
+single real email leaves, open and click tracking, A/B subject tests and bounce and
+complaint handling. Campaigns run in one of two modes:
+
+- **Stable** sends the same email to everyone through a throttled, per-provider-paced,
+  crash-safe engine.
+- **Rotate** has an AI write a personal version of the email for each recipient, with
+  links, prices and dates locked so they cannot be altered.
 
 ## What's inside
 
 ```
 backend/    FastAPI + SQLAlchemy + Redis/RQ worker  — the API and send engine
 frontend/   React + Vite + framer-motion            — the animated dashboard
-docker-compose.yml                                   — runs the whole stack
+docker-compose.yml                               — runs the whole stack
 ```
 
 ## Run it (local or VPS)
@@ -25,6 +30,8 @@ docker-compose.yml                                   — runs the whole stack
    # edit backend/.env — set JWT_SECRET (SMTP can be left blank; you'll fill it
    # in from the dashboard). Generate a secret: openssl rand -hex 32
    ```
+   The API refuses to start while `JWT_SECRET` is still the template's
+   `change-me-to-a-long-random-string`, because that value is public.
 
 2. **Launch.**
    ```bash
@@ -66,7 +73,9 @@ These tests use mock responses and do not consume API credits.
 ## The engine, in one breath
 
 Every recipient is a row that moves `pending → sending → sent`. The worker only ever
-picks `pending` rows, so a crash or restart **never double-sends**. Recipients are
+picks `pending` rows, so a crash or restart **never double-sends**. A row that was
+being sent when the process died is closed as failed and says so, because whether
+that email left is unknown. Recipients are
 interleaved round-robin across mailbox providers — Gmail, Outlook, Yahoo, Comcast,
 and every other domain on its own lane — so none gets a burst. The global throttle
 holds you under your provider's per-second limit, and a batch pause runs every N
@@ -77,14 +86,15 @@ instead of hammering it.
 
 - Put it behind a reverse proxy (Caddy or Nginx) with HTTPS on `mail.yourdomain.com`.
 - Set `PUBLIC_API_URL` and `CORS_ORIGINS` to your real domain before `docker compose up --build`.
+- Set **Public URL** in the dashboard's settings to that same address. The unsubscribe,
+  open-tracking, click-tracking and webhook links in sent mail point at
+  `/unsubscribe`, `/t/...` and `/webhooks/ses` directly under it, so the reverse proxy
+  must pass those paths to the API (port 8000) unchanged, with no `/api` prefix.
 - Use a **dedicated** SMTP credential set for this mailer so you can revoke it without
   touching your other automations. If you use AWS SES, confirm the account has
   **production access** (sandbox only sends to verified addresses).
 
-## Next phases (from the proposal)
+## Still to come (from the proposal)
 
-2. Lists & compose polish (file upload, segments, saved templates)
-3. Scheduling, pause/resume, live tracking, bounce/complaint ingestion
-4. Rotate (AI) — per-customer writing with locked prices, dates and links
-5. AI command bar
-6. Automations + the full 3D interface
+- Automations (the dashboard page is a preview of what is planned)
+- The full 3D interface

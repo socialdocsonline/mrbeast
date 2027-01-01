@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, setToken } from "../api";
 import { AI_PROVIDERS, getAiProvider } from "../aiProviders";
 
 export default function Settings() {
@@ -19,6 +19,9 @@ export default function Settings() {
   const [twoFA, setTwoFA] = useState(false);
   const [setup, setSetup] = useState(null);
   const [code, setCode] = useState("");
+  const [turningOff, setTurningOff] = useState(false);
+  const [offPw, setOffPw] = useState("");
+  const [offCode, setOffCode] = useState("");
   const [secMsg, setSecMsg] = useState("");
   const [pwCur, setPwCur] = useState("");
   const [pwNew, setPwNew] = useState("");
@@ -56,11 +59,20 @@ export default function Settings() {
     try { await api.enable2fa(code); setTwoFA(true); setSetup(null); setCode(""); setSecMsg("2FA is on ✓"); }
     catch (e) { setSecMsg(e.message); }
   };
-  const disable2fa = async () => { try { await api.disable2fa(); setTwoFA(false); setSecMsg("2FA turned off."); } catch (e) { setSecMsg(e.message); } };
+  const disable2fa = async () => {
+    setSecMsg("");
+    try {
+      await api.disable2fa(offPw, offCode);
+      setTwoFA(false); setTurningOff(false); setOffPw(""); setOffCode(""); setSecMsg("2FA turned off.");
+    } catch (e) { setSecMsg(e.message); }
+  };
   const changePw = async () => {
     setPwMsg("");
-    try { await api.changePassword({ current_password: pwCur, new_password: pwNew }); setPwCur(""); setPwNew(""); setPwMsg("Password changed ✓"); }
-    catch (e) { setPwMsg(e.message); }
+    try {
+      const res = await api.changePassword({ current_password: pwCur, new_password: pwNew });
+      setToken(res.access_token); // other sessions are signed out; this one gets a fresh token
+      setPwCur(""); setPwNew(""); setPwMsg("Password changed ✓");
+    } catch (e) { setPwMsg(e.message); }
   };
 
   if (!f) return <div className="card">Loading settings…</div>;
@@ -173,9 +185,21 @@ export default function Settings() {
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div><strong>Two-factor authentication</strong><div className="muted" style={{ fontSize: 13 }}>Require a 6-digit code at login.</div></div>
           {twoFA
-            ? <button className="btn ghost" onClick={disable2fa}>Turn off</button>
+            ? <button className="btn ghost" onClick={() => { setTurningOff(!turningOff); setSecMsg(""); }}>{turningOff ? "Cancel" : "Turn off"}</button>
             : !setup && <button className="btn" onClick={startSetup}>Enable 2FA</button>}
         </div>
+        {twoFA && turningOff && (
+          <div className="card" style={{ background: "var(--surface-2)", marginTop: 12 }}>
+            <div className="muted" style={{ fontSize: 13 }}>Confirm it's you: enter your password and a current 6-digit code.</div>
+            <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
+              <div><label style={{ marginTop: 0 }}>Password</label><input type="password" value={offPw} onChange={(e) => setOffPw(e.target.value)} /></div>
+              <div><label style={{ marginTop: 0 }}>2FA code</label><input value={offCode} onChange={(e) => setOffCode(e.target.value)} placeholder="123456" /></div>
+            </div>
+            <div className="row" style={{ marginTop: 12 }}>
+              <button className="btn ghost" onClick={disable2fa} disabled={!offPw || !offCode}>Turn off 2FA</button>
+            </div>
+          </div>
+        )}
         {setup && (
           <div className="card" style={{ background: "var(--surface-2)", marginTop: 12 }}>
             <div className="muted" style={{ fontSize: 13 }}>In your authenticator app (Google Authenticator, Authy…) add a key with this secret:</div>

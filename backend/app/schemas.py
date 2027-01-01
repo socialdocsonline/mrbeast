@@ -30,6 +30,12 @@ class TwoFAVerifyIn(BaseModel):
     code: str
 
 
+class TwoFADisableIn(BaseModel):
+    """Turning 2FA off proves it is really the account holder, not just a stolen session."""
+    password: str
+    code: str
+
+
 class SmtpTestOut(BaseModel):
     ok: bool
     detail: str
