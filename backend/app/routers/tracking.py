@@ -38,7 +38,13 @@ def open_pixel(cid: int, email: str, token: str, db: Session = Depends(get_db)):
 
 @router.get("/t/c/{cid}/{email}/{token}")
 def click(cid: int, email: str, token: str, u: str = "", db: Session = Depends(get_db)):
-    if track_valid(cid, email, token):
+    valid = track_valid(cid, email, token)
+    if valid:
         try: _record(db, cid, email, "click", u)
         except Exception: pass  # noqa: BLE001
-    return RedirectResponse(u or "/", status_code=302)
+    # Only a correctly signed link may choose the destination, and only for a web
+    # address. Otherwise this endpoint would let anyone use the sending domain to
+    # redirect visitors to any site they like.
+    if valid and u.startswith(("http://", "https://")):
+        return RedirectResponse(u, status_code=302)
+    return RedirectResponse("/", status_code=302)

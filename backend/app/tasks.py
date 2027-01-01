@@ -22,11 +22,12 @@ def _merge(text: str, name: str | None) -> str:
 def _track(body: str, cid: int, email: str, public_url: str) -> str:
     """Rewrite links through a click-logger and append an open pixel."""
     tok = track_token(cid, email)
-    base = f"{public_url}/api/t"
+    # Public routes live at the API root (no /api prefix): /t/c/... and /t/o/...
+    base = f"{public_url}/t"
 
     def rl(m):
         q, url = m.group(1), m.group(2)
-        if url.startswith("mailto:") or "/api/unsubscribe" in url:
+        if url.startswith("mailto:") or "/unsubscribe?" in url:
             return m.group(0)
         return f'href={q}{base}/c/{cid}/{quote(email)}/{tok}?u={quote(url, safe="")}{q}'
 
@@ -46,7 +47,7 @@ def _preheader(text: str) -> str:
 
 def _unsub_link(srow, email: str, user_id) -> str:
     u = f"&u={user_id}" if user_id else ""
-    return f"{srow.public_url}/api/unsubscribe?e={quote(email)}&t={unsub_token(email)}{u}"
+    return f"{srow.public_url}/unsubscribe?e={quote(email)}&t={unsub_token(email)}{u}"
 
 
 def _footer(body: str, email: str, srow, user_id=None) -> str:
@@ -179,6 +180,23 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn):
         pool.persist(db)
 
 
+def _close_interrupted(db, campaign) -> None:
+    """A row is only ever 'sending' while this job holds it. If the process died in
+    between, the row stays 'sending' forever and is never counted. The worker handles
+    one job at a time, so any 'sending' row found at the start of a job was cut off by
+    a crash or restart: close it as failed. It is deliberately NOT retried, because
+    the email may have left before the crash and a resend would double-send."""
+    interrupted = db.query(Recipient).filter(
+        Recipient.campaign_id == campaign.id, Recipient.status == "sending"
+    ).all()
+    for r in interrupted:
+        r.status = "failed"
+        r.error = "Interrupted by a crash or restart. Delivery is unknown — check before resending."
+        campaign.failed += 1
+    if interrupted:
+        db.commit()
+
+
 def send_campaign(campaign_id: int) -> None:
     db = SessionLocal()
     pool = None
@@ -190,6 +208,8 @@ def send_campaign(campaign_id: int) -> None:
         ai = resolve_ai(db, c.user_id)
         srow = get_or_create_settings(db, c.user_id)
         use_ai = c.mode == "rotate" and ai.get("enabled") and not c.dry_run
+
+        _close_interrupted(db, c)
 
         pending = db.query(Recipient).filter(Recipient.campaign_id == campaign_id, Recipient.status == "pending").all()
         for r in pending:

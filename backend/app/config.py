@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
 
     # Auth
-    jwt_secret: str = "change-me-to-a-long-random-string"
+    jwt_secret: str = "change-me-to-a-long-random-string"  # the app refuses to start on this default
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 43200  # 30 days — don't log the user out daily
 

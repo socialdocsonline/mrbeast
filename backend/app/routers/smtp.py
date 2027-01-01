@@ -10,9 +10,9 @@ from ..ai_providers import SUPPORTED_PROVIDERS, default_model, key_for_selection
 from ..schemas import (
     SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn, SmtpAccountIn, SmtpAccountOut,
 )
+from ..routers.webhooks import webhook_url as public_webhook_url
 from ..security import current_user
 from ..smtp_client import test_connection, resolve_smtp, get_or_create_settings, Sender, _account_cfg
-from ..tokens import webhook_secret
 
 router = APIRouter(prefix="/smtp", tags=["smtp"])
 
@@ -47,7 +47,7 @@ def _to_out(row) -> SmtpSettingsOut:
         footer_text=row.footer_text,
         public_url=row.public_url,
         track_default=row.track_default,
-        webhook_url=(f"{row.public_url}/api/webhooks/ses?k={webhook_secret()}" if row.public_url else ""),
+        webhook_url=public_webhook_url(row.public_url),
         reply_to=row.reply_to,
         bcc=row.bcc,
         list_unsubscribe=row.list_unsubscribe,

@@ -25,9 +25,11 @@ def verify_password(raw: str, hashed: str) -> bool:
     return pwd.verify(raw, hashed)
 
 
-def create_token(subject: str) -> str:
+def create_token(subject: str, version: int = 0) -> str:
+    """Sign a session token. `version` is the account's token_version: raising it on the
+    account makes every token signed before that moment stop working."""
     expire = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=settings.jwt_expire_minutes)
-    payload = {"sub": subject, "exp": expire}
+    payload = {"sub": subject, "exp": expire, "ver": version}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
@@ -63,6 +65,9 @@ def current_user(token: str = Depends(oauth2), db: Session = Depends(get_db)) ->
     if user is None:
         user = db.query(User).filter(User.email == sub).first()
     if not user or not user.active:
+        raise cred_error
+    # Tokens issued before the last password change are no longer accepted.
+    if int(payload.get("ver", 0)) != (user.token_version or 0):
         raise cred_error
     return user
 

@@ -196,5 +196,8 @@ def estimate_campaign(campaign_id: int, user: User = Depends(current_user), db: 
     per = in_tok * 0.10 / 1e6 + out_tok * 0.50 / 1e6
     return EstimateOut(
         recipients=n, est_usd=round(per * n, 2), per_email_usd=round(per, 6),
-        note="Estimate for Haiku 5.5. Actuals come from the API usage once sent.",
+        note=(
+            "Rough estimate at Claude Haiku list prices. Other providers and models are "
+            "priced differently, so check your provider's pricing page."
+        ),
     )

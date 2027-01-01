@@ -88,7 +88,8 @@ def reset_password(uid: int, body: AdminResetPwIn, _: User = Depends(require_adm
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
     user.hashed_password = hash_password(body.new_password)
-    # Force re-login everywhere by rotating 2FA is overkill; password change is enough.
+    # Signs the user out everywhere, including anyone holding a stolen session token.
+    user.token_version = (user.token_version or 0) + 1
     db.commit()
     return {"ok": True}
 
