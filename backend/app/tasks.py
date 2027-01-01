@@ -109,11 +109,13 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn):
 
     def _render(job):
         """Pure: produce (subject, body, list_unsub) for one recipient. No DB."""
-        email, name, base_subject = job
+        email, name, base_subject, turn = job
         subject = _merge(base_subject, name)
         body = _merge(html_body, name)
         if use_ai:
-            gen = rotate_email(ai, base_subject, html_body, name)
+            # `turn` moves each email one step along the design rotation; the campaign id
+            # gives each campaign a different starting point.
+            gen = rotate_email(ai, base_subject, html_body, name, turn=turn, seed=cid)
             if gen:
                 subject, body = gen
         if track and public_url:
@@ -131,7 +133,7 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn):
             r.status = "skipped"; r.error = "on suppression list"; campaign.skipped += 1
             continue
         name = r.name or (name_from_email(r.email) if mode == "rotate" else None)
-        todo.append((r, (r.email, name, subj_fn(r))))
+        todo.append((r, (r.email, name, subj_fn(r), len(todo))))
     db.commit()
     if not todo:
         return

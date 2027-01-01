@@ -60,11 +60,11 @@ class AiSettingsTests(unittest.TestCase):
 
     def test_switching_with_blank_key_clears_only_that_users_credential(self):
         self.save("openai", "fake-openai-key")
-        self.save("gemini", "fake-gemini-key", user=self.other)
+        self.save("nomask", "fake-nomask-key", user=self.other)
         self.assertTrue(self.save("openai", model="custom-model").has_ai_key)
-        self.assertFalse(self.save("groq").has_ai_key)
+        self.assertFalse(self.save("cleus").has_ai_key)
         self.assertEqual(resolve_ai(self.db, self.user.id)["key"], "")
-        self.assertEqual(resolve_ai(self.db, self.other.id)["key"], "fake-gemini-key")
+        self.assertEqual(resolve_ai(self.db, self.other.id)["key"], "fake-nomask-key")
 
     def test_invalid_provider_is_rejected_before_writing_settings(self):
         self.save("openai", "fake-openai-key")
@@ -77,19 +77,29 @@ class AiSettingsTests(unittest.TestCase):
     def test_connectivity_endpoint_uses_saved_provider_and_key(self, post):
         post.return_value.status_code = 200
         post.return_value.json.return_value = {"choices": [{"message": {"content": "OK"}}]}
-        self.save("groq", "fake-groq-key")
+        self.save("nomask", "fake-nomask-key")
         result = connectivity_check(self.user, self.db)
         self.assertTrue(result.ok)
         args, kwargs = post.call_args
-        self.assertEqual(args[0], "https://api.groq.com/openai/v1/chat/completions")
-        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer fake-groq-key")
+        self.assertEqual(args[0], "https://api.nomask.ai/v1/chat/completions")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer fake-nomask-key")
         self.assertFalse(kwargs["allow_redirects"])
+
+    @patch("app.rotate.requests.post")
+    def test_key_goes_in_the_header_each_provider_expects(self, post):
+        """Uncensored.com reads the key from X-Api-Key instead of Authorization."""
+        post.return_value.status_code = 200
+        self.save("uncensoredcom", "fake-uncensored-key")
+        connectivity_check(self.user, self.db)
+        headers = post.call_args.kwargs["headers"]
+        self.assertEqual(headers["X-Api-Key"], "fake-uncensored-key")
+        self.assertNotIn("Authorization", headers)
 
     @patch("app.rotate.requests.post")
     def test_missing_text_and_echoed_secrets_are_not_reported_as_success(self, post):
         post.return_value.status_code = 200
         post.return_value.json.return_value = {"choices": []}
-        ai = {"provider": "fireworks", "key": "fake-secret"}
+        ai = {"provider": "cleus", "key": "fake-secret"}
         text, error = _call_ai_verbose(ai, "system", "test")
         self.assertIsNone(text)
         self.assertIn("no text", error)

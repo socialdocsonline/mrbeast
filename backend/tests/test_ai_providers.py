@@ -8,16 +8,41 @@ from app.ai_providers import DEFAULT_MODELS, SUPPORTED_PROVIDERS, build_request,
 class AiProviderTests(unittest.TestCase):
     hosts = {
         "openai": "api.openai.com", "anthropic": "api.anthropic.com",
-        "gemini": "generativelanguage.googleapis.com", "mistral": "api.mistral.ai",
-        "deepseek": "api.deepseek.com", "xai": "api.grok.com", "groq": "api.groq.com",
-        "fireworks": "api.fireworks.ai", "oathbreaker": "oathbreaker.ai", "nomask": "api.nomask.ai",
+        "deepseek": "api.deepseek.com", "oathbreaker": "oathbreaker.ai",
         "openuncensored": "api.openuncensored.com", "sudoroute": "api.sudoroute.com",
-        "venice": "api.venice.ai",
+        "venice": "api.venice.ai", "featherless": "api.featherless.ai",
+        "abliteration": "api.abliteration.ai", "uncensoredcom": "api.uncensored.com",
+        "cleus": "api.cleus.ai", "nanogpt": "api.nano-gpt.com", "nomask": "api.nomask.ai",
+        "chutes": "llm.chutes.ai", "arliai": "api.arliai.com", "gab": "gab.ai",
+        "openrouter": "openrouter.ai", "naga": "api.naga.ac",
     }
+    endpoints = {
+        "openai": "https://api.openai.com/v1/chat/completions",
+        "anthropic": "https://api.anthropic.com/v1/messages",
+        "deepseek": "https://api.deepseek.com/v1/chat/completions",
+        "oathbreaker": "https://oathbreaker.ai/v1/chat/completions",
+        "openuncensored": "https://api.openuncensored.com/v1/chat/completions",
+        "sudoroute": "https://api.sudoroute.com/v1/chat/completions",
+        "venice": "https://api.venice.ai/api/v1/chat/completions",
+        "featherless": "https://api.featherless.ai/v1/chat/completions",
+        "abliteration": "https://api.abliteration.ai/v1/chat/completions",
+        "uncensoredcom": "https://api.uncensored.com/api/v1/chat/completions",
+        "cleus": "https://api.cleus.ai/v1/chat/completions",
+        "nanogpt": "https://api.nano-gpt.com/api/v1/chat/completions",
+        "nomask": "https://api.nomask.ai/v1/chat/completions",
+        "chutes": "https://llm.chutes.ai/v1/chat/completions",
+        "arliai": "https://api.arliai.com/v1/chat/completions",
+        "gab": "https://gab.ai/v1/chat/completions",
+        "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+        "naga": "https://api.naga.ac/v1/chat/completions",
+    }
+    # These providers take the key in a header of their own rather than "Bearer".
+    key_headers = {"anthropic": "x-api-key", "uncensoredcom": "X-Api-Key"}
 
     def test_exact_provider_list(self):
         self.assertEqual(SUPPORTED_PROVIDERS, set(self.hosts))
-        self.assertEqual(len(DEFAULT_MODELS), 13)
+        self.assertEqual(set(self.endpoints), set(self.hosts))
+        self.assertEqual(len(DEFAULT_MODELS), 18)
         for provider in self.hosts:
             self.assertTrue(default_model(provider))
 
@@ -28,42 +53,32 @@ class AiProviderTests(unittest.TestCase):
                     provider, "mock-secret", default_model(provider),
                     "You are a helpful assistant.", "Reply OK",
                 )
+                self.assertEqual(url, self.endpoints[provider])
                 self.assertEqual(urlparse(url).scheme, "https")
                 self.assertEqual(urlparse(url).hostname, host)
                 self.assertNotIn("mock-secret", url)
                 self.assertNotIn("mock-secret", str(body))
+                self.assertEqual(headers[self.key_headers.get(provider, "Authorization")],
+                                 "mock-secret" if provider in self.key_headers else "Bearer mock-secret")
                 if provider == "anthropic":
-                    self.assertEqual(headers["x-api-key"], "mock-secret")
                     payload = {"content": [{"type": "text", "text": "OK"}]}
                     empty = {"content": [{"type": "tool_use"}]}
-                elif provider == "gemini":
-                    self.assertEqual(headers["x-goog-api-key"], "mock-secret")
-                    payload = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
-                    empty = {"candidates": []}
-                elif provider == "xai":
-                    self.assertEqual(urlparse(url).path, "/v1/responses")
-                    self.assertEqual(headers["Authorization"], "Bearer mock-secret")
-                    self.assertIs(body["store"], False)
-                    payload = {"output": [
-                        {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "private"}]},
-                        {"type": "message", "content": [{"type": "output_text", "text": "OK"}]},
-                    ]}
-                    empty = {"output": [{"type": "reasoning"}]}
                 else:
                     self.assertTrue(url.endswith("/chat/completions"))
-                    self.assertEqual(headers["Authorization"], "Bearer mock-secret")
                     payload = {"choices": [{"message": {"content": "OK"}}]}
                     empty = {"choices": []}
                 self.assertEqual(extract(payload), "OK")
                 self.assertEqual(extract(empty), "")
 
+    def test_removed_providers_are_no_longer_accepted(self):
+        for provider in ("gemini", "mistral", "xai", "groq", "fireworks"):
+            with self.subTest(provider=provider), self.assertRaises(ValueError):
+                default_model(provider)
+
     def test_default_models_and_custom_model(self):
         for provider in self.hosts:
             url, _, body, _ = build_request(provider, "key", "custom-model", "system", "user")
-            if provider == "gemini":
-                self.assertIn("/models/custom-model:", url)
-            else:
-                self.assertEqual(body["model"], "custom-model")
+            self.assertEqual(body["model"], "custom-model")
 
     def test_reject_unsupported_provider(self):
         with self.assertRaises(ValueError):
@@ -75,36 +90,31 @@ class AiProviderTests(unittest.TestCase):
         encrypt = lambda key: f"encrypted:{key}"
         self.assertEqual(key_for_selection("openai", "old", "openai", None, encrypt), "old")
         self.assertEqual(key_for_selection("openai", "old", "openai", "  ", encrypt), "old")
-        self.assertIsNone(key_for_selection("openai", "old", "groq", None, encrypt))
-        self.assertIsNone(key_for_selection("openai", "old", "groq", " ", encrypt))
-        self.assertEqual(key_for_selection("openai", "old", "groq", " new ", encrypt), "encrypted:new")
+        self.assertIsNone(key_for_selection("openai", "old", "nomask", None, encrypt))
+        self.assertIsNone(key_for_selection("openai", "old", "nomask", " ", encrypt))
+        self.assertEqual(key_for_selection("openai", "old", "nomask", " new ", encrypt), "encrypted:new")
         with self.assertRaises(ValueError):
             key_for_selection("openai", "old", "unknown", "new", encrypt)
 
-    def test_new_provider_defaults_and_credential_isolation(self):
-        expected = {
-            "openuncensored": ("deepseek-rsi", "https://api.openuncensored.com/v1/chat/completions"),
-            "sudoroute": ("deepseek-v4.1-flash-uncensored", "https://api.sudoroute.com/v1/chat/completions"),
-            "venice": ("default", "https://api.venice.ai/api/v1/chat/completions"),
-        }
-        for provider, (model, endpoint) in expected.items():
-            with self.subTest(provider=provider):
-                self.assertEqual(default_model(provider), model)
-                url, _, _, _ = build_request(provider, "key", model, "system", "user")
-                self.assertEqual(url, endpoint)
+    def test_new_providers_do_not_share_credentials(self):
         encrypt = lambda key: f"encrypted:{key}"
-        self.assertIsNone(key_for_selection("openuncensored", "old", "sudoroute", None, encrypt))
-        self.assertIsNone(key_for_selection("sudoroute", "old", "openuncensored", None, encrypt))
-        self.assertIsNone(key_for_selection("openai", "old", "venice", None, encrypt))
-        self.assertIsNone(key_for_selection("venice", "old", "openai", None, encrypt))
-        self.assertEqual(key_for_selection("venice", "old", "venice", None, encrypt), "old")
+        added = ("featherless", "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask")
+        for provider in added:
+            with self.subTest(provider=provider):
+                self.assertIsNone(key_for_selection("openai", "old", provider, None, encrypt))
+                self.assertIsNone(key_for_selection(provider, "old", "openai", None, encrypt))
+                self.assertEqual(key_for_selection(provider, "old", provider, None, encrypt), "old")
 
-    def test_new_provider_responsible_use_instruction(self):
-        for provider in ("xai", "groq", "fireworks", "oathbreaker", "nomask", "openuncensored", "sudoroute", "venice"):
-            _, _, body, _ = build_request(provider, "key", default_model(provider), "system", "user")
-            instructions = body["instructions"] if provider == "xai" else body["messages"][0]["content"]
-            self.assertIn("consent-based communications", instructions)
-            self.assertTrue(instructions.endswith("system"))
+    def test_responsible_use_instruction(self):
+        for provider in self.hosts:
+            with self.subTest(provider=provider):
+                _, _, body, _ = build_request(provider, "key", default_model(provider), "system", "user")
+                instructions = body["system"] if provider == "anthropic" else body["messages"][0]["content"]
+                if provider in ("openai", "anthropic", "deepseek"):
+                    self.assertEqual(instructions, "system")
+                else:
+                    self.assertIn("consent-based communications", instructions)
+                    self.assertTrue(instructions.endswith("system"))
 
 
 if __name__ == "__main__":

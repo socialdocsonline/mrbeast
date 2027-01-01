@@ -253,32 +253,38 @@ def _parse_json(text: str):
 
 
 SYSTEM = (
-    "You are a world-class email copywriter and designer. The email is the sender's own "
-    "legitimate, permission-based marketing message to their own customers — rewrite it "
-    "faithfully in the sender's own voice. You "
-    "take ONE master email and produce a boldly original version for a single recipient "
-    "— not a light edit, a genuine rewrite. Aim for roughly 70-80% different from the "
-    "master:\n"
-    "• Rewrite almost every sentence from scratch — new wording, new sentence shapes, "
-    "new opening and sign-off. Two versions side by side should share almost no "
-    "identical sentences.\n"
-    "• Restyle the HTML heavily: different colors, fonts, spacing, button/section "
-    "styling and layout, following the STYLE DIRECTIVE you are given.\n"
-    "• Keep it clean, professional and email-safe: inline CSS only, no external files, "
-    "no <script>, avoid fragile tricks (keyframe animations, background-image text) that "
-    "email clients strip. Improve the presentation so it renders beautifully and lands in "
-    "the inbox — tidy structure, good spacing, a clear button for the call to action.\n\n"
+    "You are a world-class email designer and copywriter. The email is the sender's own "
+    "legitimate, permission-based marketing message to their own customers. You take ONE "
+    "master email and build the version for a single recipient that the APPEARANCE BRIEF "
+    "you are given describes.\n\n"
+    "APPEARANCE — THE POINT OF THE TASK. The result must look as if a different designer "
+    "built it around the same message: roughly 80% of what the reader sees is different "
+    "from the master. Give it a new layout, new colors, new fonts, new spacing, a "
+    "different header and footer, a differently shaped call-to-action button and a "
+    "different arrangement of the content, all as the APPEARANCE BRIEF says. Keeping the "
+    "master's HTML and changing a few colors or some words is a light edit, and it is "
+    "not acceptable: write the HTML for the new design yourself.\n\n"
+    "CONTEXT — NEVER CHANGE, ADD OR LOSE. Keep exactly: the core message and intent, the "
+    "offer, every factual claim, every price, date and link, the call to action and "
+    "where it points, the sender's name, and the scope of the message (who it is for, "
+    "what it covers, and any conditions or limits). Word the copy in your own voice so it "
+    "reads naturally in the new design, but add nothing the master does not say, drop "
+    "nothing the master says, and never exaggerate or invent. If the master makes several "
+    "points or has several sections, keep all of them in the same order.\n\n"
+    "LOCKED TOKENS. The text contains opaque tokens such as [[LOCK0]], [[LOCK3]] that hold "
+    "links, prices and dates. Reproduce each token exactly, each exactly once. Never "
+    "alter, translate, duplicate, drop or wrap them, and invent no prices, dates or "
+    "links.\n\n"
+    "EMAIL-SAFE BUILD: inline CSS only, a single column no wider than 600px that still "
+    "reads on a phone, no external files or web fonts, no <script>, and no keyframe "
+    "animations or background-image text, which email clients strip. Leave nothing the "
+    "brief describes out of the email: every part of the message must be easy to find "
+    "and read.\n\n"
     "QUALITY BAR — NON-NEGOTIABLE: every version must read as polished, persuasive, "
     "professional marketing copy written by an expert — fluent, on-brand and genuinely "
     "compelling. NEVER sacrifice quality for the sake of being different. No filler, no "
     "awkward phrasing, no robotic lines, no padding, no placeholders, no lorem text, no "
-    "dummy or nonsense content. If a sentence isn't excellent, rewrite it until it is. "
-    "The variation must come from skillful rewriting, never from degrading the copy.\n\n"
-    "KEEP EXACTLY THE SAME (never change): the core message and intent, the call to "
-    "action, and every factual claim. The text contains opaque tokens like [[LOCK0]], "
-    "[[LOCK3]] holding locked links, prices and dates — reproduce each token EXACTLY, "
-    "each exactly once, never alter, translate, duplicate, drop or wrap them. Invent no "
-    "prices, dates, links or facts.\n\n"
+    "dummy or nonsense content. If a sentence isn't excellent, rewrite it until it is.\n\n"
     "Output EXACTLY in this format and nothing else (no code fences, no commentary):\n"
     "===SUBJECT===\n"
     "the personalized subject line on a single line\n"
@@ -287,46 +293,161 @@ SYSTEM = (
     "===END==="
 )
 
-# Pools that make every version diverge hard (used instead of a temperature setting,
-# which this model rejects). One of each is drawn per recipient.
+# The appearance rotation. Each email in a Rotate campaign is handed the next design in
+# this list, so the looks follow each other in a fixed order and no two neighbouring
+# emails share one. Random picking is not used: it repeats some designs and skips others.
+_DESIGNS = [
+    {
+        "layout": "a centered card with generous padding on a dark background",
+        "colors": "deep navy background (#0b1d3a), white text, gold accent (#d4a640)",
+        "type": "a serif headline (Georgia) with a small sans-serif label above it",
+        "header": "the brand name small at the top of the card, no image",
+        "button": "a solid gold rectangle with dark text",
+        "detail": "a thin gold rule under the headline",
+    },
+    {
+        "layout": "a bold full-width band at the top, then one wide column on white",
+        "colors": "cobalt blue band (#1f4fd8), white headline, ink text (#111827), soft grey sections (#f3f4f6)",
+        "type": "a heavy sans-serif headline (Arial bold) in a large size, plain sans-serif body",
+        "header": "the headline inside the band, with a one-line offer summary directly under it",
+        "button": "white text on a solid blue rounded button",
+        "detail": "alternating white and soft grey section backgrounds",
+    },
+    {
+        "layout": "a narrow single column with very large margins and short paragraphs",
+        "colors": "white background, charcoal text (#222222), one teal accent (#0f766e)",
+        "type": "light sans-serif, a small body size and wide line spacing",
+        "header": "a small teal label above the headline, nothing else",
+        "button": "a text link with an underline instead of a button",
+        "detail": "nothing decorative; the whitespace does the work",
+    },
+    {
+        "layout": "an editorial page: an oversized headline, a short standfirst, then two short sections",
+        "colors": "cream background (#faf6ef), near-black text (#1c1a17), rust accent (#b4532a)",
+        "type": "a large serif headline (Georgia) and a serif body",
+        "header": "a date-style line and a rule above the headline",
+        "button": "a rust-colored square button with cream text",
+        "detail": "the strongest line of the message repeated as a large pull quote",
+    },
+    {
+        "layout": "a split header, then two boxes side by side below (use a table so it works in email)",
+        "colors": "soft mint background (#e8f5ef), dark green text (#0b3d2e), coral accent (#e4573d)",
+        "type": "a rounded, friendly sans-serif",
+        "header": "the brand on the left and a short offer badge on the right",
+        "button": "a coral pill-shaped button with white text",
+        "detail": "a dashed divider between the two boxes",
+    },
+    {
+        "layout": "a ticket or coupon: a bordered card with the key terms in a box and a perforated-looking dashed line",
+        "colors": "an ivory card (#fffdf5) on a sand background (#f0e6d6), espresso text (#3b2a1e), red accent (#c0392b)",
+        "type": "bold sans-serif for prices and terms, plain sans-serif body",
+        "header": "a small-caps style title strip with a rule under it",
+        "button": "a wide red bar button with white text",
+        "detail": "the key terms inside a box with a thick border",
+    },
+    {
+        "layout": "a newsletter: a slim masthead, numbered sections with sub-headings, and a multi-column footer",
+        "colors": "white background, midnight blue headings (#10243e), slate text (#374151), amber accent (#d97706)",
+        "type": "clean sans-serif at a comfortable reading size",
+        "header": "a masthead with the campaign name and a thin rule",
+        "button": "an amber outline button with amber text",
+        "detail": "each section numbered 1, 2, 3 with its own sub-heading",
+    },
+    {
+        "layout": "a dark modern layout with one bright block that holds the call to action",
+        "colors": "charcoal background (#111111), off-white text (#f5f5f5), electric lime accent (#bef264)",
+        "type": "monospace (Courier New) labels and numbers with a plain sans-serif body",
+        "header": "a short monospace label at the top left",
+        "button": "a bright lime button with dark text",
+        "detail": "the key points as a short list with lime markers",
+    },
+    {
+        "layout": "a warm letter: a greeting, a personal message and a sign-off, laid out like stationery",
+        "colors": "blush background (#fdf1ee), deep plum text (#4a1f3d), mauve accent (#9d4f6e)",
+        "type": "a serif body with the salutation in larger italic serif",
+        "header": "a thin plum rule with the brand name centered",
+        "button": "a plum rounded button with blush text",
+        "detail": "a small centered signature block at the end",
+    },
+    {
+        "layout": "a magazine spread: a large headline block above two columns (use a table), each with its own sub-heading",
+        "colors": "white background, forest green headings (#14532d), graphite text (#262626), mustard accent (#ca8a04)",
+        "type": "a strong serif for headings and a sans-serif for body",
+        "header": "a full-width green strip with the headline in white",
+        "button": "a mustard button with dark text",
+        "detail": "a small caption line under each sub-heading",
+    },
+    {
+        "layout": "three stacked panels, each a different shade, each holding one part of the message",
+        "colors": "shades of teal: dark (#0f4c5c), mid (#2a9d8f) and pale (#e9f6f3) with dark text (#12333a) on the pale panel",
+        "type": "clean geometric sans-serif",
+        "header": "the first panel holds the headline in white",
+        "button": "a white button with teal text on the darkest panel",
+        "detail": "the call to action sits in its own panel",
+    },
+    {
+        "layout": "a framed card: a double border around the content, with the headline set in a box",
+        "colors": "ivory background (#fbf9f4), charcoal text (#1f2933), royal blue accent (#1d4ed8)",
+        "type": "serif headings with wide letter spacing, sans-serif body",
+        "header": "the headline inside a bordered box with a blue left edge",
+        "button": "a blue bordered button with blue text on ivory",
+        "detail": "a thin frame drawn with borders around the whole card",
+    },
+]
+
+# The voice the copy is written in. It changes from one email to the next as well.
 _TONES = [
     "warm and heartfelt", "upbeat and playful", "elegant and refined",
     "bold and energetic", "calm and reassuring", "witty and light",
     "premium and sophisticated", "friendly and conversational",
     "sincere and grateful", "modern and punchy",
 ]
-_PALETTES = [
-    "emerald green and gold", "deep navy and silver", "burgundy and cream",
-    "forest green and warm copper", "royal purple and soft blush",
-    "charcoal and amber", "teal and coral", "classic crimson and ivory",
-    "midnight blue and champagne", "plum and rose-gold",
-]
-_LAYOUTS = [
-    "a centered rounded card", "a bold full-width header band",
-    "a clean minimal single column", "an elegant bordered panel",
-    "a modern pill-shaped button with generous whitespace",
-    "a two-tone split header with a soft divider",
-]
+
+# Twelve designs and ten tones pair up without repeating for 60 emails.
+_CYCLE = len(_DESIGNS) * len(_TONES)
 
 
-def _style_seed() -> str:
+def _position(turn: int | None, seed: int = 0) -> int:
+    """Where in the rotation this email sits."""
+    if turn is None:
+        return random.randrange(_CYCLE)
+    return (turn + seed) % _CYCLE
+
+
+def design_brief(turn: int | None, seed: int = 0) -> str:
+    """The appearance and voice handed to the model for one email.
+
+    `turn` is the recipient's position in the send order, so every email gets the next
+    design in the rotation. `seed` moves the rotation's starting point, so two campaigns
+    do not open with the same design. With `turn` left out, a random position is used.
+    """
+    position = _position(turn, seed)
+    design = _DESIGNS[position % len(_DESIGNS)]
+    # Stepping 7 through the tones (7 shares no factor with 10) keeps neighbours apart.
+    tone = _TONES[(position * 7) % len(_TONES)]
     return (
-        f"STYLE DIRECTIVE for this unique version — tone: {random.choice(_TONES)}; "
-        f"color palette: {random.choice(_PALETTES)}; layout: {random.choice(_LAYOUTS)}. "
-        "Commit fully to this style so this version looks and reads clearly different "
-        "from the original and from other versions."
+        "APPEARANCE BRIEF for this version — follow every line:\n"
+        f"Layout: {design['layout']}\n"
+        f"Colors: {design['colors']}\n"
+        f"Typography: {design['type']}\n"
+        f"Header and footer: {design['header']}\n"
+        f"Call-to-action button: {design['button']}\n"
+        f"Extra detail: {design['detail']}\n"
+        f"Tone of the writing: {tone}.\n"
+        "Build this design from a blank page. Do not reuse the master email's layout or "
+        "styling."
     )
 
 
-def _build_user(subject: str, masked: str, name: str | None) -> str:
+def _build_user(subject: str, masked: str, name: str | None, brief: str, nudge: str = "") -> str:
     who = f"first name: {name}" if name else "no name known; use a warm neutral greeting (no placeholder)"
     return (
         f"Recipient — {who}.\n\n"
-        f"{_style_seed()}\n\n"
+        f"{brief}\n\n"
         f"Master subject: {subject}\n\n"
         f"Master email HTML (keep every [[LOCKn]] token verbatim):\n{masked}\n\n"
-        "Now write a boldly rewritten, restyled version for this recipient, "
-        "~70-80% different, in the required format."
+        f"{nudge}"
+        "Now build this version in the required format."
     )
 
 
@@ -366,33 +487,141 @@ def _parse_rotate(text: str, fallback_subject: str):
     return (subject or fallback_subject), html
 
 
-def rotate_email(ai: dict, subject: str, html_body: str, name: str | None):
-    """Return (subject, html) personalized for one recipient, or None to fall back."""
-    masked, tokens = lock(html_body)
-    raw = _call_ai(ai, SYSTEM, _build_user(subject, masked, name))
-    parsed = _parse_rotate(raw, subject)
+# --- The appearance check -------------------------------------------------------
+# A model that is told to redesign an email often hands back the original with a few
+# colors changed. That is a light edit, not a new design, so it is caught here.
+#
+# The measure is a guard against obvious copying, not a true measure of how different
+# two emails look. It reads the CSS of both emails and asks two questions:
+#   1. Are the master's rules still there? (the share of its individual rules reused)
+#   2. Are they still in the same order, side by side? (the share of its neighbouring
+#      pairs of rules that appear side by side in the result too)
+# Single rules such as "font-size:16px" match by coincidence in any email, so
+# neighbours-in-the-same-order is the stronger sign of a copied stylesheet.
+
+_STYLE_ATTR = re.compile(r"style\s*=\s*([\"'])(.*?)\1", re.S | re.I)
+_STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S | re.I)
+_DECLARATION = re.compile(r"([a-z-]+)\s*:\s*([^;{}<>\"']+)")
+
+# The result is treated as a copy of the master when more than this share of the
+# master's neighbouring rule pairs is found side by side in it, or when almost all
+# of its individual rules are reused ...
+MAX_SHARED_PAIRS = 0.50
+MAX_SHARED_RULES = 0.80
+# ... or when it carries fewer style rules than this, which is too little to be a design.
+MIN_STYLE_RULES = 5
+
+_TOO_SIMILAR = "The AI kept too much of the original's appearance, so it was rejected."
+
+
+def _rule_lists(html: str) -> list:
+    """The CSS rules of each style attribute or style block, in order, as
+    'property:value' strings: one list per attribute or block."""
+    blocks = [m.group(2) for m in _STYLE_ATTR.finditer(html or " ")]
+    blocks += [m.group(1) for m in _STYLE_BLOCK.finditer(html or " ")]
+    lists = []
+    for css in blocks:
+        rules = []
+        for prop, value in _DECLARATION.findall(css):
+            prop, value = prop.strip().lower(), re.sub(r"\s+", " ", value).strip().lower()
+            if value:
+                rules.append(f"{prop}:{value}")
+        lists.append(rules)
+    return lists
+
+
+def _style_rules(html: str) -> set:
+    """Every CSS rule an email uses, as a set of 'property:value' strings."""
+    return {rule for rules in _rule_lists(html) for rule in rules}
+
+
+def _neighbour_pairs(html: str) -> set:
+    """Every pair of CSS rules that sit side by side in one style attribute or block."""
+    return {
+        (rules[i], rules[i + 1])
+        for rules in _rule_lists(html)
+        for i in range(len(rules) - 1)
+    }
+
+
+def copied_styling_ratio(master_html: str, new_html: str) -> float:
+    """How much of the master's stylesheet the new version still contains, 0.0 to 1.0.
+
+    Measured on neighbouring pairs of rules when the master has at least three (a
+    copied stylesheet keeps its rules in order, a new one does not), otherwise on
+    individual rules. 1.0 means the master's styling is there in full."""
+    master_rules = _style_rules(master_html)
+    if not master_rules:
+        return 0.0
+    master_pairs = _neighbour_pairs(master_html)
+    if len(master_pairs) >= 3:
+        return len(master_pairs & _neighbour_pairs(new_html)) / len(master_pairs)
+    return len(master_rules & _style_rules(new_html)) / len(master_rules)
+
+
+def is_new_design(master_html: str, new_html: str) -> bool:
+    """False when the result still looks like the master: it keeps the master's rules
+    in order, reuses nearly all of them, or is too sparsely styled to be a design."""
+    new_rules = _style_rules(new_html)
+    if len(new_rules) < MIN_STYLE_RULES:
+        return False
+    if copied_styling_ratio(master_html, new_html) > MAX_SHARED_PAIRS:
+        return False
+    master_rules = _style_rules(master_html)
+    return not master_rules or len(master_rules & new_rules) / len(master_rules) <= MAX_SHARED_RULES
+
+
+def _generate(ai: dict, subject: str, masked: str, tokens: dict, name: str | None,
+              brief: str, nudge: str = ""):
+    """One attempt at a rotated email. Returns ((subject, html), "") or (None, reason)."""
+    text, error = _call_ai_verbose(ai, SYSTEM, _build_user(subject, masked, name, brief, nudge))
+    if error:
+        return None, error
+    parsed = _parse_rotate(text, subject)
     if not parsed:
-        print(f"[rotate] parse failed; raw head: {repr((raw or '')[:160])}", flush=True)
-        return None
+        return None, f"AI reply not understood. It sent: {repr((text or '')[:120])}"
     new_subject, new_html = parsed
     if not validate(new_html, tokens):
-        print(f"[rotate] token validation failed ({len(tokens)} tokens expected)", flush=True)
-        return None
-    return new_subject, restore(new_html, tokens)
+        return None, "The AI altered a locked link, price or date, so it was rejected for safety."
+    if not is_new_design(masked, new_html):
+        return None, _TOO_SIMILAR
+    return (new_subject, restore(new_html, tokens)), ""
 
 
-def rotate_preview(ai: dict, subject: str, html_body: str, name: str | None):
+_NUDGE = (
+    "Your previous attempt kept too much of the master email's styling. Build the design "
+    "again from a blank page and follow the APPEARANCE BRIEF exactly.\n\n"
+)
+
+
+def _rotate(ai: dict, subject: str, html_body: str, name: str | None,
+            turn: int | None = None, seed: int = 0, log: bool = False):
+    """Write one rotated email. Returns ((subject, html), "") or (None, reason).
+
+    `turn` and `seed` select the design; see design_brief(). A result that still looks
+    like the master is asked for once more before being rejected."""
+    masked, tokens = lock(html_body)
+    brief = design_brief(turn, seed)
+    result, reason = _generate(ai, subject, masked, tokens, name, brief)
+    if reason == _TOO_SIMILAR:
+        if log:
+            print("[rotate] first attempt kept the original's look; asking again", flush=True)
+        result, reason = _generate(ai, subject, masked, tokens, name, brief, _NUDGE)
+    return result, reason
+
+
+def rotate_email(ai: dict, subject: str, html_body: str, name: str | None,
+                 turn: int | None = None, seed: int = 0):
+    """Return (subject, html) personalized for one recipient, or None to fall back."""
+    result, reason = _rotate(ai, subject, html_body, name, turn, seed, log=True)
+    if result is None:
+        print(f"[rotate] falling back to the Stable copy: {reason}", flush=True)
+    return result
+
+
+def rotate_preview(ai: dict, subject: str, html_body: str, name: str | None,
+                   turn: int | None = None, seed: int = 0):
     """Like rotate_email but also returns WHY it fell back — used by the dashboard
     preview so the exact cause is visible instead of a generic message.
     Returns (result_or_None, reason_or_empty)."""
-    masked, tokens = lock(html_body)
-    raw, err = _call_ai_verbose(ai, SYSTEM, _build_user(subject, masked, name))
-    if err:
-        return None, err
-    parsed = _parse_rotate(raw, subject)
-    if not parsed:
-        return None, f"AI reply not understood. It sent: {repr((raw or '')[:120])}"
-    new_subject, new_html = parsed
-    if not validate(new_html, tokens):
-        return None, "AI altered a locked link/price/date, so it was rejected for safety."
-    return (new_subject, restore(new_html, tokens)), ""
+    return _rotate(ai, subject, html_body, name, turn, seed)
