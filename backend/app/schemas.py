@@ -57,6 +57,7 @@ class SmtpSettingsIn(BaseModel):
     ai_model: str = ""  # blank = selected provider default
     ai_concurrency: int = 10
     ai_api_key: str | None = None  # blank = keep only if provider is unchanged
+    ai_clear_key: bool = False  # true = forget the stored AI key for this provider
     append_unsubscribe: bool = True
     footer_text: str = ""
     public_url: str = ""

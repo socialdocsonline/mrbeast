@@ -128,7 +128,7 @@ export default function Compose({ draft, setDraft }) {
   const runPreview = async () => {
     setSampling(true); setErr(""); setSamples(null);
     try {
-      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 3), mode }));
+      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 10), mode }));
     } catch (e) { setErr(e.message); }
     finally { setSampling(false); }
   };
@@ -252,7 +252,7 @@ export default function Compose({ draft, setDraft }) {
           </button>
           {mode === "rotate" && (
             <button className="btn ghost" onClick={runPreview} disabled={sampling || recipients.length === 0 || !subject}>
-              {sampling ? "Generating…" : "Preview AI samples"}
+              {sampling ? "Generating…" : `Preview AI samples (${Math.min(recipients.length, 10)})`}
             </button>
           )}
         </div>
