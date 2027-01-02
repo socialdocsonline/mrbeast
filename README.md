@@ -74,6 +74,23 @@ an A/B test and to test emails.
 Some spam filters treat unusual letters as a sign of spam, so check where your emails
 land before a large send.
 
+### Spam-safe subjects
+
+As you type a subject, the compose page checks it for signs that commonly get an
+email treated as spam: pressure words such as "free" or "act now", full capitals,
+repeated exclamation marks, money amounts and percentages, a misleading "Re:", web
+addresses, emoji, letters from another alphabet and unusual length. The check is
+instant and needs no AI.
+
+**Generate spam-safe subjects** asks the AI for subjects that follow these rules, and
+offers only the ones that pass the same check. In Rotate mode, the subject the AI
+writes for each recipient is used only when it passes; otherwise the email goes out
+under the campaign's own subject.
+
+A clean subject helps, but it cannot promise that an email lands in the inbox.
+Where an email lands also depends on the sender's reputation and on the email's
+authentication (see the deliverability page).
+
 ## AI provider settings
 
 The dashboard offers AI Horde (free, no key), Oathbreaker AI, OpenUncensored, SudoRoute,

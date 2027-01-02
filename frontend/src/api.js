@@ -85,6 +85,7 @@ export const api = {
   },
   dnsCheck: (payload) => req("/deliverability/dns", { method: "POST", body: payload }),
   spamCheck: (payload) => req("/deliverability/spam", { method: "POST", body: payload }),
+  subjectCheck: (payload) => req("/deliverability/subject", { method: "POST", body: payload }),
   listCheck: (payload) => req("/deliverability/list", { method: "POST", body: payload }),
   sendCampaign: (id) => req(`/campaigns/${id}/send`, { method: "POST" }),
   stopCampaign: (id) => req(`/campaigns/${id}/stop`, { method: "POST" }),

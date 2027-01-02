@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import brand
 from .crypto import decrypt
+from .subjects import check_subject, is_clean_subject
 from .models import Setting
 from .ai_providers import (
     DEFAULT_PROVIDER as _DEFAULT_PROVIDER, FREE_ACCESS as _FREE_ACCESS,
@@ -194,11 +195,21 @@ def ai_diagnostics(ai: dict) -> tuple[bool, str]:
 
 
 _SUBJECT_SYSTEM = (
-    "You are a world-class email marketer. Given an email, write high-converting subject "
-    "lines that are professional, specific and genuinely compelling — never clickbait, "
-    "never spammy, never ALL CAPS, no misleading claims. Each under ~60 characters, each "
-    "a different angle (benefit, curiosity, urgency, personal, playful). Output ONLY the "
-    "subject lines, one per line, no numbering, no quotes, no commentary."
+    "You write subject lines that land in the inbox. Given an email, write subject lines "
+    "that a spam filter has no reason to dislike and that a reader finds worth opening.\n"
+    "RULES for every subject line:\n"
+    "- 25 to 60 characters long.\n"
+    "- Written like a line of normal text: a capital only on the first word and on names. "
+    "Never full capitals.\n"
+    "- No exclamation marks, no emoji or symbols, no prices or percentages.\n"
+    "- None of these words: free, urgent, act now, guarantee, winner, limited time, offer, "
+    "sale, discount, deal, bonus, exclusive, last chance, click here.\n"
+    "- No Re: or Fwd:, no web address, ordinary English letters only.\n"
+    "- Say plainly and honestly what the email is about, in a way that is specific to this "
+    "email. Never exaggerate and never promise what the email does not say.\n"
+    "- Each one takes a different angle: what the email is about, why it matters now, who "
+    "it is for, what there is to do.\n"
+    "Output ONLY the subject lines, one per line, no numbering, no quotes, no commentary."
 )
 
 
@@ -214,10 +225,16 @@ def generate_subjects(ai: dict, subject: str, html_body: str, n: int = 6):
     if err:
         return None, err
     lines = [re.sub(r'^[\s\-\d\.\)"]+|["\s]+$', "", ln) for ln in (raw or "").splitlines()]
-    subjects = [ln for ln in lines if ln][:n]
+    subjects = [ln for ln in lines if ln]
+    # Only offer subject lines that pass the spam-sign check, so a suggestion never
+    # carries a sign the check would flag.
+    clean = [s for s in subjects if is_clean_subject(s)][:n]
+    if clean:
+        return clean, ""
     if not subjects:
         return None, "The AI returned no subjects — try again."
-    return subjects, ""
+    first = check_subject(subjects[0])[0]["msg"]
+    return None, f"The AI's suggestions all had a spam sign (for example: {first.lower()}) Press again to try for others."
 
 
 _POLISH_SYSTEM = (
@@ -320,6 +337,10 @@ SYSTEM = (
     "animations or background-image text, which email clients strip. Leave nothing the "
     "brief describes out of the email: every part of the message must be easy to find "
     "and read.\n\n"
+    "SUBJECT LINE: write it like a line of normal text. Under 60 characters, a capital "
+    "only on the first word and on names, no exclamation marks, no emoji or symbols, no "
+    "prices or percentages, none of the words free, urgent, act now, guarantee or winner, "
+    "and no Re: or Fwd:. Say plainly what the email is about.\n\n"
     "QUALITY BAR — NON-NEGOTIABLE: every version must read as polished, persuasive, "
     "professional marketing copy written by an expert — fluent, on-brand and genuinely "
     "compelling. NEVER sacrifice quality for the sake of being different. No filler, no "
@@ -349,6 +370,9 @@ FREE_SYSTEM = (
     "once, unchanged.\n"
     "- Use only the brand colors the brief lists. Copy every number, code and name exactly.\n"
     "- Inline CSS only. No <script>, external files, images or web fonts.\n"
+    "- SUBJECT LINE: under 60 characters, written like a line of normal text, with no "
+    "exclamation marks, emoji, prices or percentages and no Re: or Fwd:. Say plainly what "
+    "the email is about.\n"
     "- YOUR WHOLE REPLY IS LIMITED. A reply cut off at the end is unusable. Write short, "
     "compact HTML: one outer <div> holding a few <div>, <p> and <a> elements, each with a "
     "short inline style. Do not write <!DOCTYPE>, <html>, <head>, <title>, <body>, <table> "
@@ -689,6 +713,10 @@ def _generate(ai: dict, subject: str, masked: str, tokens: dict, name: str | Non
     if not is_new_design(masked, new_html):
         return None, _TOO_SIMILAR
     new_html = brand.apply_palette(new_html, colors)
+    # The AI's own subject is kept only when it has no spam sign; otherwise the email
+    # goes out under the campaign's own subject.
+    if not is_clean_subject(new_subject):
+        new_subject = subject
     return (new_subject, restore(new_html, tokens)), ""
 
 

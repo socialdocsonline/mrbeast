@@ -286,6 +286,11 @@ class SpamCheckIn(BaseModel):
     html_body: str = ""
 
 
+class SubjectCheckOut(BaseModel):
+    ok: bool  # True when the subject has no spam signs
+    issues: list[dict] = []
+
+
 class ListCheckIn(BaseModel):
     emails: list[str]
 
