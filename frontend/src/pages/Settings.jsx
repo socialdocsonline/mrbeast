@@ -46,6 +46,16 @@ export default function Settings() {
     finally { setBusy(false); }
   };
 
+  const clearAiKey = async () => {
+    setBusy(true); setErr(""); setSaved(false); setAiTest(null);
+    try {
+      const s = await api.clearAiKey(f);
+      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "horde");
+      setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey("");
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
   const testAi = async () => {
     setAiTesting(true); setAiTest(null);
     try { setAiTest(await api.testAi()); }
@@ -140,6 +150,7 @@ export default function Settings() {
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={testAi} disabled={aiTesting || busy || aiConfigChanged}>{aiTesting ? "Testing…" : selected.free ? "Test AI" : "Test AI key"}</button>
+          {hasSelectedAiKey && <button className="btn ghost" onClick={clearAiKey} disabled={busy || aiTesting}>Clear saved key</button>}
           <span className="muted" style={{ fontSize: 12 }}>{aiConfigChanged ? "Save your AI settings before testing." : "Tests the saved AI configuration."}</span>
         </div>
         {aiTest && (
