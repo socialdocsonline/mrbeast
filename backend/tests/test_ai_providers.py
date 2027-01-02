@@ -180,7 +180,7 @@ class FreeProviderTests(unittest.TestCase):
         _, _, body, _ = build_request("horde", "0000000000", "m", "system", "user")
         self.assertEqual(body["max_tokens"], 760)
         _, _, body, _ = build_request("nanogpt", "k", "m", "system", "user")
-        self.assertEqual(body["max_tokens"], 3000)
+        self.assertEqual(body["max_tokens"], 6000)
 
     def test_the_free_service_waits_longer_and_tries_less(self):
         self.assertEqual(rotate.REQUEST_TIMEOUTS["horde"], 400)
