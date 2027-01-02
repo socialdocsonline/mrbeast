@@ -63,6 +63,17 @@ docker-compose.yml                               — runs the whole stack
    with **Dry run** ticked — it processes the whole campaign and sends nothing. When
    you're happy, untick it and send for real.
 
+### Homoglyph subjects
+
+The **Homoglyph** switch next to the Subject field sends the subject written with
+look-alike letters from another alphabet. It looks the same to the reader, but it is
+different text underneath. The subject is saved as you typed it, and the switch is off
+by default. It also applies to the subject written by the AI, to the second subject of
+an A/B test and to test emails.
+
+Some spam filters treat unusual letters as a sign of spam, so check where your emails
+land before a large send.
+
 ## AI provider settings
 
 The dashboard offers AI Horde (free, no key), Oathbreaker AI, OpenUncensored, SudoRoute,

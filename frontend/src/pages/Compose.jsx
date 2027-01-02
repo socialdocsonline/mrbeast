@@ -14,6 +14,14 @@ function parseList(text) {
   return out;
 }
 
+// The letters that have a look-alike. Keep this the same as LOOKALIKES in
+// backend/app/homoglyphs.py; it is only used to tell the user how much will change.
+const HOMOGLYPH_LETTERS = /[acehijopsxyABCEHJKMOPTX]/g;
+
+function homoglyphCount(subject) {
+  return (subject.match(HOMOGLYPH_LETTERS) || []).length;
+}
+
 export default function Compose({ draft, setDraft }) {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
@@ -25,6 +33,7 @@ export default function Compose({ draft, setDraft }) {
   const [track, setTrack] = useState(false);
   const [abOn, setAbOn] = useState(false);
   const [subjectB, setSubjectB] = useState("");
+  const [homoglyph, setHomoglyph] = useState(false);
   const [abPercent, setAbPercent] = useState(20);
   const [preview, setPreview] = useState(false);
   const [samples, setSamples] = useState(null);
@@ -120,7 +129,7 @@ export default function Compose({ draft, setDraft }) {
   const sendTest = async () => {
     setTestMsg(null);
     try {
-      const r = await api.testSend({ to: testEmail, subject: subject || undefined, html_body: html || undefined });
+      const r = await api.testSend({ to: testEmail, subject: subject || undefined, html_body: html || undefined, homoglyph_subject: homoglyph });
       setTestMsg(r);
     } catch (e) { setTestMsg({ ok: false, detail: e.message }); }
   };
@@ -128,7 +137,7 @@ export default function Compose({ draft, setDraft }) {
   const runPreview = async () => {
     setSampling(true); setErr(""); setSamples(null);
     try {
-      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 10), mode }));
+      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 10), mode, homoglyph_subject: homoglyph }));
     } catch (e) { setErr(e.message); }
     finally { setSampling(false); }
   };
@@ -141,6 +150,7 @@ export default function Compose({ draft, setDraft }) {
         subject, html_body: html, preheader, recipients, mode, dry_run: dryRun,
         schedule_at: scheduleAt ? new Date(scheduleAt).toISOString() : null,
         track, subject_b: subjectB, ab_test: abOn, ab_percent: Number(abPercent),
+        homoglyph_subject: homoglyph,
       });
       if (attachFile) await api.uploadAttachment(c.id, attachFile);
       const sent = await api.sendCampaign(c.id);
@@ -208,6 +218,22 @@ export default function Compose({ draft, setDraft }) {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="January renewal reminder" />
         <label>Subject</label>
         <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="A quick note for the new year" />
+        <div className="row" style={{ marginTop: 6, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <button className={`btn ${homoglyph ? "" : "ghost"}`} onClick={() => setHomoglyph(!homoglyph)} disabled={busy} aria-pressed={homoglyph}>
+            Homoglyph: {homoglyph ? "On" : "Off"}
+          </button>
+          <span className="muted" style={{ fontSize: 12 }}>
+            Sends the subject with look-alike letters. It looks the same, but is written with different characters.
+          </span>
+        </div>
+        {homoglyph && (
+          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            {subject && homoglyphCount(subject) > 0
+              ? `${homoglyphCount(subject)} of ${subject.length} characters in this subject will be replaced. The subject is saved as you typed it.`
+              : "None of the characters in this subject has a look-alike, so it will be sent unchanged."}
+            {" "}Some spam filters treat unusual letters as a sign of spam, so check where your emails land.
+          </div>
+        )}
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn ghost" onClick={genSubjects} disabled={genBusy || !html}>
             {genBusy ? "Writing…" : "✨ Generate subjects"}

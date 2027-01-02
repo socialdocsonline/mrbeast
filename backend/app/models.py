@@ -51,6 +51,8 @@ class Campaign(Base):
     # knows another job has taken over (after a stop and a new send) and steps aside.
     run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When on, the subject is sent written with look-alike letters (homoglyphs.py).
+    homoglyph_subject: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     throttle_per_second: Mapped[int] = mapped_column(Integer, default=10)
     batch_size: Mapped[int] = mapped_column(Integer, default=150)

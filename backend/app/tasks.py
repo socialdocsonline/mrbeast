@@ -11,6 +11,7 @@ from urllib.parse import quote
 from sqlalchemy import select, update
 
 from .database import SessionLocal
+from .homoglyphs import to_homoglyphs
 from .models import Campaign, Recipient, Suppression
 from .smtp_client import SenderPool, provider_of, resolve_pool, get_or_create_settings
 from .rotate import rotate_email, resolve_ai, name_from_email
@@ -20,6 +21,12 @@ from .tokens import unsub_token, track_token
 def _merge(text: str, name: str | None) -> str:
     who = name or "there"
     return text.replace("{first_name}", who).replace("{name}", who)
+
+
+def subject_as_sent(subject: str, homoglyph: bool) -> str:
+    """The subject an email goes out with: the one chosen for it, written with
+    look-alike letters when the campaign uses them."""
+    return to_homoglyphs(subject) if homoglyph else subject
 
 
 def _track(body: str, cid: int, email: str, public_url: str) -> str:
@@ -135,6 +142,7 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn, run=None
     public_url = srow.public_url
     mode = campaign.mode
     preheader = (campaign.preheader or "").strip()
+    homoglyph = bool(campaign.homoglyph_subject)
     attachments = None
     if campaign.attachment_data:
         attachments = [(
@@ -160,7 +168,8 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn, run=None
         if preheader:
             body = _preheader(preheader) + body
         list_unsub = _unsub_link(srow, email, uid) if public_url else None
-        return subject, body, list_unsub
+        # Applied last, so it covers the AI's own subject and the recipient's name too.
+        return subject_as_sent(subject, homoglyph), body, list_unsub
 
     # Mark suppressed up front; build the (recipient, job) worklist.
     todo = []
