@@ -89,9 +89,12 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     # Keep existing SMTP secret unless a replacement is supplied.
     if body.smtp_password:
         row.smtp_password_enc = encrypt(body.smtp_password)
-    row.ai_api_key_enc = key_for_selection(
-        previous_provider, row.ai_api_key_enc, body.ai_provider, body.ai_api_key, encrypt,
-    )
+    if body.ai_clear_key:
+        row.ai_api_key_enc = None  # explicit request to forget the saved key
+    else:
+        row.ai_api_key_enc = key_for_selection(
+            previous_provider, row.ai_api_key_enc, body.ai_provider, body.ai_api_key, encrypt,
+        )
     db.commit()
     db.refresh(row)
     return _to_out(row)

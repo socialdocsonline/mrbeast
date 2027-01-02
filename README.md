@@ -11,12 +11,20 @@ complaint handling. Campaigns run in one of two modes:
 
 - **Stable** sends the same email to everyone through a throttled, per-provider-paced,
   crash-safe engine.
-- **Rotate** has an AI rebuild the email for each recipient with a different look. Each
+- **Rotate** has an AI improve the letter's writing (a clearer headline, the main point first,
+  tighter copy, a stronger button) and rebuild it for each recipient with a different look. Each
   email takes the next of 12 designs in a fixed rotation, so neighbouring emails never
   share one, and the message, offer and facts stay the same. Links, prices and dates are
-  locked so they cannot be altered. A result that keeps too much of the original's styling
-  is asked for again and, if it still looks like the original, is replaced by the Stable
-  copy.
+  locked so they cannot be altered. Whichever AI you use, the app checks its work:
+  - **Your colors.** Only the colors in your own HTML are used. Any other color is replaced
+    with the closest of yours, and text is kept readable on its background. Black or white
+    text is added only where none of your colors can be read.
+  - **Your message.** Numbers, codes and addresses must match your email, and a version that
+    drops part of it or adds to it is rejected.
+  - **A new design.** A version that keeps too much of the original's styling is rejected.
+
+  A rejected version is written again with the reason (up to 3 tries, 2 on AI Horde). If none
+  passes, that customer gets the Stable copy.
 
 ## What's inside
 

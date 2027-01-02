@@ -66,6 +66,16 @@ class AiSettingsTests(unittest.TestCase):
         self.assertEqual(resolve_ai(self.db, self.user.id)["key"], "")
         self.assertEqual(resolve_ai(self.db, self.other.id)["key"], "fake-nomask-key")
 
+    def test_clearing_the_key_forgets_it_but_keeps_the_provider(self):
+        self.save("sudoroute", "fake-sudoroute-key")
+        out = save_settings(
+            SmtpSettingsIn(ai_enabled=True, ai_provider="sudoroute", ai_clear_key=True),
+            self.user, self.db,
+        )
+        self.assertFalse(out.has_ai_key)
+        self.assertEqual(out.ai_provider, "sudoroute")
+        self.assertEqual(resolve_ai(self.db, self.user.id)["key"], "")
+
     def test_invalid_provider_is_rejected_before_writing_settings(self):
         self.save("sudoroute", "fake-sudoroute-key")
         with self.assertRaises(HTTPException) as err:
