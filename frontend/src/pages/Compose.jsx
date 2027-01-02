@@ -42,6 +42,7 @@ export default function Compose({ draft, setDraft }) {
   const [scheduledInfo, setScheduledInfo] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [subjectCheck, setSubjectCheck] = useState(null);
 
   const [templates, setTemplates] = useState([]);
   const [testEmail, setTestEmail] = useState("");
@@ -73,6 +74,18 @@ export default function Compose({ draft, setDraft }) {
     }
     setDraft && setDraft(null);
   }, [draft]);
+
+  // Check the subject for common spam signs shortly after typing stops.
+  useEffect(() => {
+    if (!subject.trim()) { setSubjectCheck(null); return; }
+    let current = true;
+    const timer = setTimeout(() => {
+      api.subjectCheck({ subject })
+        .then((r) => { if (current) setSubjectCheck(r); })
+        .catch(() => { if (current) setSubjectCheck(null); });
+    }, 350);
+    return () => { current = false; clearTimeout(timer); };
+  }, [subject]);
 
   const recipients = parseList(list);
   // A rough guess at the price of a low-cost uncensored model ($0.15 per million tokens
@@ -234,14 +247,21 @@ export default function Compose({ draft, setDraft }) {
             {" "}Some spam filters treat unusual letters as a sign of spam, so check where your emails land.
           </div>
         )}
+        {subjectCheck && subject.trim() && (
+          <div aria-live="polite" style={{ fontSize: 12, marginTop: 6, color: subjectCheck.ok ? "var(--good)" : "var(--bad)" }}>
+            {subjectCheck.ok
+              ? "✓ No common spam signs in this subject."
+              : subjectCheck.issues.map((issue, i) => <div key={i}>• {issue.msg}</div>)}
+          </div>
+        )}
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn ghost" onClick={genSubjects} disabled={genBusy || !html}>
-            {genBusy ? "Writing…" : "✨ Generate subjects"}
+            {genBusy ? "Writing…" : "✨ Generate spam-safe subjects"}
           </button>
         </div>
         {subjectOpts.length > 0 && (
           <div className="card" style={{ background: "var(--surface-2)", marginTop: 8 }}>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Click to use{abOn ? " — or send one to the A/B challenger" : ""}:</div>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Each one is checked for common spam signs. Click to use{abOn ? " — or send one to the A/B challenger" : ""}:</div>
             {subjectOpts.map((s, i) => (
               <div key={i} className="row" style={{ justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
                 <span style={{ fontSize: 13 }}>{s}</span>

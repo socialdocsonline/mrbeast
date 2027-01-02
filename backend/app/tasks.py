@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 
 from .database import SessionLocal
 from .homoglyphs import to_homoglyphs
+from .subjects import is_clean_subject
 from .models import Campaign, Recipient, Suppression
 from .smtp_client import SenderPool, provider_of, resolve_pool, get_or_create_settings
 from .rotate import rotate_email, resolve_ai, name_from_email
@@ -162,6 +163,11 @@ def _deliver(db, pool, campaign, recipients, srow, ai, use_ai, subj_fn, run=None
             gen = rotate_email(ai, base_subject, html_body, name, turn=turn, seed=cid)
             if gen:
                 subject, body = gen
+                # The AI's own subject is used only when it has no spam sign. When it is
+                # set aside, the email goes out under the campaign's subject, with the
+                # recipient's name filled in.
+                if not is_clean_subject(subject):
+                    subject = _merge(base_subject, name)
         if track and public_url:
             body = _track(body, cid, email, public_url)
         body = _footer(body, email, srow, uid)
