@@ -148,6 +148,62 @@ class NewDesignCheckTests(unittest.TestCase):
             self.assertIsNone(re.search(r"\s[a-z-]+\s*:", rule.split(":", 1)[1]), rule)
 
 
+class FreeModeTests(unittest.TestCase):
+    """The free provider: compact instructions, and one more try when cut off."""
+
+    AI = {"provider": "horde", "key": "0000000000", "model": "m", "enabled": True}
+
+    def replies(self, texts):
+        calls = []
+
+        def fake(ai, system, user):
+            calls.append((system, user))
+            return texts[len(calls) - 1], None
+
+        with patch.object(rotate, "_call_ai_verbose", fake):
+            result = rotate.rotate_preview(self.AI, "Spring offer", MASTER, "Ada", turn=0)
+        return result, calls
+
+    def test_the_shorter_instructions_are_used_for_the_free_provider(self):
+        result, calls = self.replies([reply(FRESH)])
+        self.assertEqual(result[1], "")
+        self.assertIs(calls[0][0], rotate.FREE_SYSTEM)
+        self.assertIn("YOUR WHOLE REPLY IS LIMITED", calls[0][0])
+
+    def test_a_reply_cut_off_is_asked_for_again_more_shortly(self):
+        cut = reply(FRESH).split("</td>")[0] + "</table><tr><td>More text that never"
+        result, calls = self.replies([cut, reply(FRESH)])
+        self.assertEqual(result[1], "")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("cut off", calls[1][1])
+        self.assertIn("much shorter", calls[1][1])
+
+    def test_a_reply_cut_off_twice_is_rejected_with_that_reason(self):
+        cut = reply(FRESH).split("</td>")[0] + "</table><tr><td>More text that never"
+        result, calls = self.replies([cut, cut])
+        self.assertIsNone(result[0])
+        self.assertEqual(result[1], rotate._CUT_OFF)
+
+    def test_a_reply_that_ends_on_a_closed_tag_counts_as_finished(self):
+        """Models sometimes leave the closing line out; a complete email must still pass."""
+        whole = reply(FRESH).replace("\n===END===", "")
+        result, calls = self.replies([whole])
+        self.assertEqual(result[1], "")
+        self.assertEqual(len(calls), 1)
+
+    def test_paid_providers_keep_the_full_instructions(self):
+        paid = dict(self.AI, provider="openai", key="k")
+        calls = []
+
+        def fake(ai, system, user):
+            calls.append(system)
+            return reply(FRESH), None
+
+        with patch.object(rotate, "_call_ai_verbose", fake):
+            result, _ = rotate.rotate_preview(paid, "Spring offer", MASTER, "Ada", turn=0)
+        self.assertIs(calls[0], rotate.SYSTEM)
+
+
 class RotateAttemptTests(unittest.TestCase):
     AI = {"provider": "openai", "key": "fake", "model": "m", "enabled": True}
 

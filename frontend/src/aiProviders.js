@@ -18,6 +18,8 @@ export const AI_PROVIDERS = [
   { id: "gab", label: "Gab AI", model: "deepseek-v4-1-flash-abliterated", keyHint: "Enter Gab API key", website: "https://gab.ai/docs/api" },
   { id: "openrouter", label: "OpenRouter", model: "thedrummer/cydonia-24b-v4.1", keyHint: "Enter OpenRouter API key", website: "https://openrouter.ai/docs/api-reference/overview" },
   { id: "naga", label: "NagaAI", model: "thedrummer/cydonia-24b-v4.1", keyHint: "Enter NagaAI API key", website: "https://docs.naga.ac" },
+  // `free: true` marks a provider that works with no API key.
+  { id: "horde", label: "AI Horde (free)", model: "koboldcpp/Qwen3.5-35B-A3B-heretic-v2", keyHint: "No key needed", website: "https://aihorde.net", free: true },
 ];
 
 export function getAiProvider(id) {

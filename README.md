@@ -60,12 +60,29 @@ docker-compose.yml                               — runs the whole stack
 The dashboard supports OpenAI, Anthropic (Claude), DeepSeek, Oathbreaker AI,
 OpenUncensored, SudoRoute, Venice AI, Featherless, Abliteration.ai,
 Uncensored.com, Cleus, NanoGPT, NoMask AI, Chutes, ArliAI, Gab AI, OpenRouter
-and NagaAI. Select a provider in
+and NagaAI, plus AI Horde which is free and needs no API key. Select a provider in
 **Settings**, confirm an available model ID, enter that provider's API key,
 save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
 Model availability and API usage charges depend on your provider and account.
 Venice AI uses the provider's `default` model alias by default; you can enter a specific
 Venice text-model ID in Settings instead.
+
+### Free AI with no key
+
+**AI Horde (free)** needs no account and no API key. Pick it under **AI provider** in
+Settings, leave the key field empty, save, and press **Test AI**.
+
+AI Horde is a free, community-run service: volunteers run the models on their own
+computers, and requests wait in a queue. Because of that:
+
+- each rewritten email takes about one to two minutes, and at most 3 are written at
+  once;
+- without an account the service only serves short replies, so the AI is asked for a
+  compact email;
+- an email the AI cannot rewrite in time is sent as the normal one.
+
+It suits testing and small campaigns. A free account on the service gives a key that
+moves your requests up the queue; paste it in the key field if you have one.
 
 Each user has one active provider and an encrypted key. Changing providers
 clears the old key unless you supply a replacement, so a key cannot accidentally

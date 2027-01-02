@@ -6,9 +6,14 @@ test("provider choices match the requested order and exact IDs", () => {
   assert.deepEqual(AI_PROVIDERS.map(p => p.id), [
     "openai", "anthropic", "deepseek", "oathbreaker", "openuncensored", "sudoroute", "venice",
     "featherless", "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
-    "chutes", "arliai", "gab", "openrouter", "naga",
+    "chutes", "arliai", "gab", "openrouter", "naga", "horde",
   ]);
-  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 18);
+  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 19);
+});
+
+test("the free provider needs no key", () => {
+  const free = AI_PROVIDERS.filter(p => p.free);
+  assert.deepEqual(free.map(p => p.id), ["horde"]);
 });
 
 test("every provider has an editable model default, credentials hint and HTTPS website", () => {

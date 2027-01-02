@@ -15,7 +15,15 @@ from sqlalchemy.orm import Session
 
 from .crypto import decrypt
 from .models import Setting
-from .ai_providers import build_request as _build_request, default_model as _default_model
+from .ai_providers import (
+    FREE_ACCESS as _FREE_ACCESS, build_request as _build_request, default_model as _default_model,
+)
+
+# AI Horde (the free service) queues each email behind other people's work, so a reply
+# can take minutes. Its replies are also short, so asking again many times gains little.
+REQUEST_TIMEOUTS = {"horde": 400}   # seconds to wait for one reply (others: 60)
+ATTEMPTS = {"horde": 2}             # tries per request when a call fails (others: 4)
+MAX_PARALLEL = {"horde": 3}          # emails written at once (others: up to 32)
 
 # Local parts that aren't real names -> use a neutral greeting instead of guessing.
 _GENERIC_LOCALS = {
@@ -90,12 +98,17 @@ def resolve_ai(db: Session, user_id: int | None = None):
         model = row.ai_model or _default_model(provider)
     except ValueError:
         model = row.ai_model or ""
+    key = decrypt(row.ai_api_key_enc)
+    if not key and provider in _FREE_ACCESS:
+        # This provider works without a key: use its public one.
+        key = _FREE_ACCESS[provider]
     return {
         "enabled": row.ai_enabled,
         "provider": provider,
         "model": model,
-        "key": decrypt(row.ai_api_key_enc),
-        "concurrency": max(1, min(getattr(row, "ai_concurrency", 10) or 10, 32)),
+        "key": key,
+        # The free service is asked for fewer emails at once (see MAX_PARALLEL).
+        "concurrency": max(1, min(getattr(row, "ai_concurrency", 10) or 10, 32, MAX_PARALLEL.get(provider, 32))),
     }
 
 
@@ -111,9 +124,11 @@ def _call_ai_verbose(ai: dict, system: str, user: str):
     except ValueError as exc:
         return None, str(exc)
     last_detail = "unknown error"
-    for attempt in range(4):
+    provider = ai.get("provider", "anthropic")
+    timeout = REQUEST_TIMEOUTS.get(provider, 60)
+    for attempt in range(ATTEMPTS.get(provider, 4)):
         try:
-            resp = requests.post(url, headers=headers, json=body, timeout=60, allow_redirects=False)
+            resp = requests.post(url, headers=headers, json=body, timeout=timeout, allow_redirects=False)
             if resp.status_code == 200:
                 text = extract(resp.json()) or ""
                 if not text.strip():
@@ -291,6 +306,27 @@ SYSTEM = (
     "===HTML===\n"
     "the full personalized HTML email body\n"
     "===END==="
+)
+
+# Providers that only serve short replies. They get tighter instructions, so the whole
+# email fits in the answer they are allowed to give.
+COMPACT_REPLIES = frozenset(("horde",))
+
+FREE_SYSTEM = (
+    "You are an email designer. Take the master email and rebuild it in the design the "
+    "APPEARANCE BRIEF describes, for one recipient.\n"
+    "RULES\n"
+    "- Keep the same message, offer and facts. Add nothing and invent nothing. Keep the "
+    "sender's call to action.\n"
+    "- Tokens such as [[LOCK0]] hold a locked link, price or date. Copy each one exactly "
+    "once, unchanged.\n"
+    "- Inline CSS only. No <script>, external files, images or web fonts.\n"
+    "- YOUR WHOLE REPLY IS LIMITED. A reply cut off at the end is unusable. Write short, "
+    "compact HTML: one outer <div> holding a few <div>, <p> and <a> elements, each with a "
+    "short inline style. Do not write <!DOCTYPE>, <html>, <head>, <title>, <body>, <table> "
+    "or comments. Keep the copy brief and finish well within the limit.\n"
+    "OUTPUT exactly this and nothing else:\n"
+    "===SUBJECT===\n<subject line>\n===HTML===\n<html body>\n===END==="
 )
 
 # The appearance rotation. Each email in a Rotate campaign is handed the next design in
@@ -512,6 +548,7 @@ MAX_SHARED_RULES = 0.80
 MIN_STYLE_RULES = 5
 
 _TOO_SIMILAR = "The AI kept too much of the original's appearance, so it was rejected."
+_CUT_OFF = "The AI's reply was cut off before the email was finished."
 
 
 def _rule_lists(html: str) -> list:
@@ -571,12 +608,27 @@ def is_new_design(master_html: str, new_html: str) -> bool:
     return not master_rules or len(master_rules & new_rules) / len(master_rules) <= MAX_SHARED_RULES
 
 
+_CLOSED_TAG = re.compile(r"</[a-zA-Z0-9]+>\s*$")
+
+
+def _reached_the_end(text: str) -> bool:
+    """True when a reply finished: it ends with its closing line, or, if the model left
+    that line out, its HTML at least ends on a closed tag rather than mid-way."""
+    reply = (text or "").strip()
+    return reply.endswith("===END===") or bool(_CLOSED_TAG.search(reply))
+
+
 def _generate(ai: dict, subject: str, masked: str, tokens: dict, name: str | None,
               brief: str, nudge: str = ""):
     """One attempt at a rotated email. Returns ((subject, html), "") or (None, reason)."""
-    text, error = _call_ai_verbose(ai, SYSTEM, _build_user(subject, masked, name, brief, nudge))
+    provider = ai.get("provider", "anthropic")
+    instructions = FREE_SYSTEM if provider in COMPACT_REPLIES else SYSTEM
+    text, error = _call_ai_verbose(ai, instructions, _build_user(subject, masked, name, brief, nudge))
     if error:
         return None, error
+    if not _reached_the_end(text):
+        # The reply stopped before the email in it was finished.
+        return None, _CUT_OFF
     parsed = _parse_rotate(text, subject)
     if not parsed:
         return None, f"AI reply not understood. It sent: {repr((text or '')[:120])}"
@@ -588,10 +640,17 @@ def _generate(ai: dict, subject: str, masked: str, tokens: dict, name: str | Non
     return (new_subject, restore(new_html, tokens)), ""
 
 
-_NUDGE = (
-    "Your previous attempt kept too much of the master email's styling. Build the design "
-    "again from a blank page and follow the APPEARANCE BRIEF exactly.\n\n"
-)
+_NUDGES = {
+    _TOO_SIMILAR: (
+        "Your previous attempt kept too much of the master email's styling. Build the "
+        "design again from a blank page and follow the APPEARANCE BRIEF exactly.\n\n"
+    ),
+    _CUT_OFF: (
+        "Your previous reply was cut off before it ended. Write a much shorter email: "
+        "fewer elements, shorter styles and briefer copy, and finish with the closing "
+        "line.\n\n"
+    ),
+}
 
 
 def _rotate(ai: dict, subject: str, html_body: str, name: str | None,
@@ -599,14 +658,15 @@ def _rotate(ai: dict, subject: str, html_body: str, name: str | None,
     """Write one rotated email. Returns ((subject, html), "") or (None, reason).
 
     `turn` and `seed` select the design; see design_brief(). A result that still looks
-    like the master is asked for once more before being rejected."""
+    like the master, or one cut off before it ended, is asked for once more before being
+    rejected."""
     masked, tokens = lock(html_body)
     brief = design_brief(turn, seed)
     result, reason = _generate(ai, subject, masked, tokens, name, brief)
-    if reason == _TOO_SIMILAR:
+    if reason in _NUDGES:
         if log:
-            print("[rotate] first attempt kept the original's look; asking again", flush=True)
-        result, reason = _generate(ai, subject, masked, tokens, name, brief, _NUDGE)
+            print(f"[rotate] first attempt: {reason} Asking again.", flush=True)
+        result, reason = _generate(ai, subject, masked, tokens, name, brief, _NUDGES[reason])
     return result, reason
 
 

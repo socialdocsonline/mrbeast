@@ -1,7 +1,16 @@
 """Offline adapter/credential checks. No API keys, paid calls or database required."""
+import os
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import urlparse
 
+# Set before the app is imported, because this file is loaded first and the app reads
+# its database address once, when imported.
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("JWT_SECRET", "test-only-secret-not-for-production")
+
+from app import rotate
 from app.ai_providers import DEFAULT_MODELS, SUPPORTED_PROVIDERS, build_request, default_model, key_for_selection
 
 
@@ -14,7 +23,7 @@ class AiProviderTests(unittest.TestCase):
         "abliteration": "api.abliteration.ai", "uncensoredcom": "api.uncensored.com",
         "cleus": "api.cleus.ai", "nanogpt": "api.nano-gpt.com", "nomask": "api.nomask.ai",
         "chutes": "llm.chutes.ai", "arliai": "api.arliai.com", "gab": "gab.ai",
-        "openrouter": "openrouter.ai", "naga": "api.naga.ac",
+        "openrouter": "openrouter.ai", "naga": "api.naga.ac", "horde": "oai.aihorde.net",
     }
     endpoints = {
         "openai": "https://api.openai.com/v1/chat/completions",
@@ -35,6 +44,7 @@ class AiProviderTests(unittest.TestCase):
         "gab": "https://gab.ai/v1/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
         "naga": "https://api.naga.ac/v1/chat/completions",
+        "horde": "https://oai.aihorde.net/v1/chat/completions",
     }
     # These providers take the key in a header of their own rather than "Bearer".
     key_headers = {"anthropic": "x-api-key", "uncensoredcom": "X-Api-Key"}
@@ -42,7 +52,7 @@ class AiProviderTests(unittest.TestCase):
     def test_exact_provider_list(self):
         self.assertEqual(SUPPORTED_PROVIDERS, set(self.hosts))
         self.assertEqual(set(self.endpoints), set(self.hosts))
-        self.assertEqual(len(DEFAULT_MODELS), 18)
+        self.assertEqual(len(DEFAULT_MODELS), 19)
         for provider in self.hosts:
             self.assertTrue(default_model(provider))
 
@@ -119,3 +129,44 @@ class AiProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreeProviderTests(unittest.TestCase):
+    """AI Horde needs no API key, so it must work for a user who has saved none."""
+
+    def settings(self, saved_key):
+        row = SimpleNamespace(ai_enabled=True, ai_provider="horde", ai_model="",
+                              ai_api_key_enc=saved_key, ai_concurrency=10)
+
+        class DB:
+            def query(self, *a):
+                return self
+
+            def filter(self, *a):
+                return self
+
+            def first(self):
+                return row
+
+        with patch.object(rotate, "decrypt", lambda value: "" if value is None else "my-own-horde-key"):
+            return rotate.resolve_ai(DB(), 1)
+
+    def test_the_public_key_is_used_when_no_key_is_saved(self):
+        self.assertEqual(self.settings(None)["key"], "0000000000")
+
+    def test_a_saved_key_is_kept_for_a_registered_account(self):
+        self.assertEqual(self.settings("stored")["key"], "my-own-horde-key")
+
+    def test_the_free_service_is_not_asked_for_many_emails_at_once(self):
+        self.assertEqual(self.settings(None)["concurrency"], rotate.MAX_PARALLEL["horde"])
+
+    def test_the_free_service_is_asked_for_a_short_reply(self):
+        _, _, body, _ = build_request("horde", "0000000000", "m", "system", "user")
+        self.assertEqual(body["max_tokens"], 760)
+        _, _, body, _ = build_request("openai", "k", "m", "system", "user")
+        self.assertEqual(body["max_tokens"], 3000)
+
+    def test_the_free_service_waits_longer_and_tries_less(self):
+        self.assertEqual(rotate.REQUEST_TIMEOUTS["horde"], 400)
+        self.assertEqual(rotate.ATTEMPTS["horde"], 2)
+        self.assertLess(rotate.MAX_PARALLEL["horde"], rotate.MAX_PARALLEL.get("openai", 32))

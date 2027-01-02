@@ -27,8 +27,17 @@ DEFAULT_MODELS = {
     "gab": "deepseek-v4-1-flash-abliterated",
     "openrouter": "thedrummer/cydonia-24b-v4.1",
     "naga": "thedrummer/cydonia-24b-v4.1",
+    "horde": "koboldcpp/Qwen3.5-35B-A3B-heretic-v2",
 }
 SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
+
+# AI Horde is a free, community-run service: volunteers run the models. It can be used
+# without an account by sending this public key in place of an API key.
+FREE_ACCESS = {"horde": "0000000000"}
+
+# Without an account the free service only serves short replies, so a shorter answer
+# is requested from it. Other providers are asked for up to 3000 tokens.
+REPLY_TOKENS = {"horde": 760}
 
 # Every provider here speaks the OpenAI chat-completions format at this address,
 # except Anthropic, which has its own adapter below.
@@ -50,6 +59,7 @@ _OPENAI_COMPATIBLE = {
     "gab": "https://gab.ai/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "naga": "https://api.naga.ac/v1",
+    "horde": "https://oai.aihorde.net/v1",
 }
 
 # Providers that take the API key in a header of their own instead of the usual
@@ -62,7 +72,7 @@ _KEY_HEADERS = {
 _NEW_PROVIDERS = frozenset((
     "oathbreaker", "openuncensored", "sudoroute", "venice", "featherless",
     "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
-    "chutes", "arliai", "gab", "openrouter", "naga",
+    "chutes", "arliai", "gab", "openrouter", "naga", "horde",
 ))
 _ACCEPTABLE_USE = (
     "Only assist with lawful, consent-based communications. Do not generate "
@@ -107,7 +117,7 @@ def build_request(provider: str, key: str, model: str, system: str, user: str):
             f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
             headers,
             {
-                "model": model, "max_tokens": 3000,
+                "model": model, "max_tokens": REPLY_TOKENS.get(provider, 3000),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             },
             _chat_text,
