@@ -7,6 +7,7 @@ from ..database import get_db
 from ..models import User, SmtpAccount
 from ..crypto import encrypt
 from ..ai_providers import SUPPORTED_PROVIDERS, default_model, key_for_selection
+from ..homoglyphs import to_homoglyphs
 from ..schemas import (
     SmtpTestOut, SmtpSettingsIn, SmtpSettingsOut, TestSendIn, SmtpAccountIn, SmtpAccountOut,
 )
@@ -156,6 +157,11 @@ def test_account(aid: int, user: User = Depends(current_user), db: Session = Dep
     return SmtpTestOut(ok=ok, detail=detail)
 
 
+def subject_for_test(body: TestSendIn) -> str:
+    """The subject of a test email, written with homoglyphs when the dashboard asks for it."""
+    return to_homoglyphs(body.subject) if body.homoglyph_subject else body.subject
+
+
 @router.post("/test-send", response_model=SmtpTestOut)
 def test_send(body: TestSendIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     cfg = resolve_smtp(db, user.id)
@@ -163,7 +169,7 @@ def test_send(body: TestSendIn, user: User = Depends(current_user), db: Session 
         return SmtpTestOut(ok=False, detail="No SMTP host set. Save your SMTP settings first.")
     sender = Sender(cfg)
     try:
-        sender.send(body.to, None, body.subject, body.html_body)
+        sender.send(body.to, None, subject_for_test(body), body.html_body)
         return SmtpTestOut(ok=True, detail=f"Test email sent to {body.to}.")
     except Exception as exc:  # noqa: BLE001
         return SmtpTestOut(ok=False, detail=f"{type(exc).__name__}: {exc}")

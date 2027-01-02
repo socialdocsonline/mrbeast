@@ -17,7 +17,7 @@ FREE_PROVIDER = next(iter(FREE_ACCESS))
 
 from ..rotate import rotate_email, rotate_preview, resolve_ai, name_from_email
 from ..queue import task_queue
-from ..tasks import send_campaign, _merge
+from ..tasks import send_campaign, _merge, subject_as_sent
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 settings = get_settings()
@@ -32,10 +32,11 @@ def _owned(db: Session, campaign_id: int, user: User) -> Campaign:
     return campaign
 
 
-def _render_samples(ai, mode, subject, html_body, pairs):
+def _render_samples(ai, mode, subject, html_body, pairs, homoglyph=False):
     """Build preview items for (email, name) pairs. In Rotate mode the AI samples are
     generated in parallel so the preview comes back fast instead of one-by-one.
-    Returns (items, note)."""
+    Returns (items, note). Subjects are shown as they will be sent, so they are
+    written with homoglyphs when the campaign uses them."""
     items: list[PreviewItem] = []
     note = None
     if mode == "rotate" and ai.get("enabled"):
@@ -48,15 +49,16 @@ def _render_samples(ai, mode, subject, html_body, pairs):
             ))
         for (email, name), (gen, reason) in zip(pairs, gens):
             if gen:
-                items.append(PreviewItem(email=email, name=name, subject=gen[0], html=gen[1], ai=True))
+                items.append(PreviewItem(email=email, name=name,
+                    subject=subject_as_sent(gen[0], homoglyph), html=gen[1], ai=True))
             else:
                 note = f"Fell back to Stable — {reason}"
                 items.append(PreviewItem(email=email, name=name,
-                    subject=_merge(subject, name), html=_merge(html_body, name), ai=False))
+                    subject=subject_as_sent(_merge(subject, name), homoglyph), html=_merge(html_body, name), ai=False))
     else:
         for email, name in pairs:
             items.append(PreviewItem(email=email, name=name,
-                subject=_merge(subject, name), html=_merge(html_body, name), ai=False))
+                subject=subject_as_sent(_merge(subject, name), homoglyph), html=_merge(html_body, name), ai=False))
         if mode == "rotate" and not ai.get("enabled"):
             note = "AI is off — enable it in Settings to preview Rotate versions. Showing Stable."
     return items, note
@@ -81,6 +83,7 @@ def create_campaign(body: CampaignIn, user: User = Depends(current_user), db: Se
         scheduled_at=body.schedule_at,
         track=body.track if body.track is not None else cfg.track_default,
         subject_b=body.subject_b,
+        homoglyph_subject=body.homoglyph_subject,
         ab_test=bool(body.ab_test and body.subject_b),
         ab_percent=min(max(body.ab_percent, 5), 50),
         ab_window_min=max(body.ab_window_min, 1),
@@ -173,7 +176,7 @@ def preview_adhoc(body: AdhocPreviewIn, user: User = Depends(current_user), db: 
     """Generate a few real samples from unsaved compose content, before creating a campaign."""
     ai = resolve_ai(db, user.id)
     pairs = [(r.email, r.name or name_from_email(r.email)) for r in body.recipients[:3]]
-    items, note = _render_samples(ai, body.mode, body.subject, body.html_body, pairs)
+    items, note = _render_samples(ai, body.mode, body.subject, body.html_body, pairs, body.homoglyph_subject)
     return PreviewOut(items=items, note=note)
 
 
@@ -187,7 +190,8 @@ def preview_campaign(campaign_id: int, count: int = 3, user: User = Depends(curr
     )
     ai = resolve_ai(db, user.id)
     pairs = [(r.email, r.name or name_from_email(r.email)) for r in recipients]
-    items, note = _render_samples(ai, campaign.mode, campaign.subject, campaign.html_body, pairs)
+    items, note = _render_samples(ai, campaign.mode, campaign.subject, campaign.html_body, pairs,
+                                   campaign.homoglyph_subject)
     return PreviewOut(items=items, note=note)
 
 

@@ -212,6 +212,7 @@ class TemplateOut(BaseModel):
 class TestSendIn(BaseModel):
     to: EmailStr
     subject: str = "Mr Beast by Pluto — test"
+    homoglyph_subject: bool = False
     html_body: str = "<p>This is a test send from <b>Mr Beast by Pluto</b>. If you got this, your SMTP works. 🚀</p>"
 
 
@@ -266,6 +267,7 @@ class CampaignIn(BaseModel):
     track: bool | None = None  # None = use the dashboard default
     subject_b: str = ""
     ab_test: bool = False
+    homoglyph_subject: bool = False
     ab_percent: int = 20
     ab_window_min: int = 60
     throttle_per_second: int | None = None
@@ -307,6 +309,7 @@ class AdhocPreviewIn(BaseModel):
     html_body: str
     recipients: list[RecipientIn]
     mode: str = "rotate"
+    homoglyph_subject: bool = False
 
 
 class CampaignOut(BaseModel):
@@ -324,6 +327,7 @@ class CampaignOut(BaseModel):
     opens: int = 0
     clicks: int = 0
     ab_test: bool = False
+    homoglyph_subject: bool = False
     ab_phase: str = "none"
     winner: str = ""
     preheader: str = ""
