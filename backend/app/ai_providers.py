@@ -64,7 +64,8 @@ _KEY_HEADERS = {
 FREE_ACCESS = {"horde": "0000000000"}
 
 # Without an account the free service only serves short replies, so a shorter answer
-# is requested from it. Other providers are asked for up to 3000 tokens.
+# is requested from it. Other providers are asked for up to 6000 tokens, enough for a fully
+# designed email.
 REPLY_TOKENS = {"horde": 760}
 
 _ACCEPTABLE_USE = (
@@ -108,7 +109,7 @@ def build_request(provider: str, key: str, model: str, system: str, user: str):
         f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
         headers,
         {
-            "model": model, "max_tokens": REPLY_TOKENS.get(provider, 3000),
+            "model": model, "max_tokens": REPLY_TOKENS.get(provider, 6000),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         },
         _chat_text,
