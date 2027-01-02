@@ -1,26 +1,29 @@
 """Supported text-generation providers and their fixed HTTPS request formats.
 
-Keep credentials scoped to the provider selected by the user. This module is
-deliberately independent of FastAPI and SQLAlchemy so adapters can be unit-tested
-without starting the database or contacting paid services.
+Every provider listed here offers at least one model in an uncensored form, and the
+model named for each provider is an uncensored one. Keep credentials scoped to the
+provider selected by the user. This module is deliberately independent of FastAPI
+and SQLAlchemy so adapters can be unit-tested without starting the database or
+contacting paid services.
 
 The model named for each provider is only the default that fills in the Settings
 form; the user can replace it with any model ID that provider offers.
 """
 
+# The provider a new user starts with: it is free and needs no key.
+DEFAULT_PROVIDER = "horde"
+
 DEFAULT_MODELS = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-haiku-5-5",
-    "deepseek": "deepseek-chat",
+    "horde": "koboldcpp/Qwen3.5-35B-A3B-heretic-v2",
     "oathbreaker": "oathbreaker-qwen4-35b-a3b",
     "openuncensored": "deepseek-rsi",
     "sudoroute": "deepseek-v4.1-flash-uncensored",
-    "venice": "default",
-    "featherless": "Qwen/Qwen3.8-27B",
+    "venice": "deepseek-v4-1-flash-1017-uncensored",
+    "featherless": "OpenUncensored/Muse-Glimmer-1.5-30B-Uncensored",
     "abliteration": "abliterated-model-large-flash-v2",
     "uncensoredcom": "deepseek-v4.1-flash-abliterated",
     "cleus": "deepseek-v4.1-flash-abliterated",
-    "nanogpt": "z-ai/glm-5.3",
+    "nanogpt": "dealignai/deepseek-v4.1-flash-1214-uncensored",
     "nomask": "deepseek-v4-1-flash-1214-abliterated",
     "chutes": "dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED-TEE",
     "arliai": "Qwen3.8-27B-Derestricted",
@@ -30,11 +33,9 @@ DEFAULT_MODELS = {
 }
 SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
 
-# Every provider here speaks the OpenAI chat-completions format at this address,
-# except Anthropic, which has its own adapter below.
+# Every provider speaks the OpenAI chat-completions format at this address.
 _OPENAI_COMPATIBLE = {
-    "openai": "https://api.openai.com/v1",
-    "deepseek": "https://api.deepseek.com/v1",
+    "horde": "https://oai.aihorde.net/v1",
     "oathbreaker": "https://oathbreaker.ai/v1",
     "openuncensored": "https://api.openuncensored.com/v1",
     "sudoroute": "https://api.sudoroute.com/v1",
@@ -53,17 +54,19 @@ _OPENAI_COMPATIBLE = {
 }
 
 # Providers that take the API key in a header of their own instead of the usual
-# "Authorization: Bearer". (Anthropic is handled by its dedicated adapter.)
+# "Authorization: Bearer".
 _KEY_HEADERS = {
     "uncensoredcom": "X-Api-Key",
 }
 
-# Supplement provider-specific content policies for the newer services.
-_NEW_PROVIDERS = frozenset((
-    "oathbreaker", "openuncensored", "sudoroute", "venice", "featherless",
-    "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
-    "chutes", "arliai", "gab", "openrouter", "naga",
-))
+# AI Horde is a free, community-run service: volunteers run the models. It can be used
+# without an account by sending this public key in place of an API key.
+FREE_ACCESS = {"horde": "0000000000"}
+
+# Without an account the free service only serves short replies, so a shorter answer
+# is requested from it. Other providers are asked for up to 3000 tokens.
+REPLY_TOKENS = {"horde": 760}
+
 _ACCEPTABLE_USE = (
     "Only assist with lawful, consent-based communications. Do not generate "
     "deceptive impersonation, phishing, spam, credential or payment theft, "
@@ -95,31 +98,18 @@ def _chat_text(data):
 def build_request(provider: str, key: str, model: str, system: str, user: str):
     """Return (url, headers, JSON body, text extractor) for the selected provider."""
     default_model(provider)
-    if provider in _NEW_PROVIDERS:
-        system = _ACCEPTABLE_USE + "\n\n" + system
-    if provider in _OPENAI_COMPATIBLE:
-        headers = {"content-type": "application/json"}
-        if provider in _KEY_HEADERS:
-            headers[_KEY_HEADERS[provider]] = key
-        else:
-            headers["Authorization"] = f"Bearer {key}"
-        return (
-            f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
-            headers,
-            {
-                "model": model, "max_tokens": 3000,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            },
-            _chat_text,
-        )
-    # The provider has been validated above; the remaining adapter is Anthropic.
+    system = _ACCEPTABLE_USE + "\n\n" + system
+    headers = {"content-type": "application/json"}
+    if provider in _KEY_HEADERS:
+        headers[_KEY_HEADERS[provider]] = key
+    else:
+        headers["Authorization"] = f"Bearer {key}"
     return (
-        "https://api.anthropic.com/v1/messages",
-        {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        {"model": model, "max_tokens": 3000, "system": system,
-         "messages": [{"role": "user", "content": user}]},
-        lambda data: "".join(
-            part.get("text", "") or "" for part in (data.get("content") or [])
-            if part.get("type") == "text"
-        ),
+        f"{_OPENAI_COMPATIBLE[provider]}/chat/completions",
+        headers,
+        {
+            "model": model, "max_tokens": REPLY_TOKENS.get(provider, 3000),
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        },
+        _chat_text,
     )

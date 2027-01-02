@@ -39,7 +39,7 @@ def _to_out(row) -> SmtpSettingsOut:
         pause_seconds=row.pause_seconds,
         has_password=bool(row.smtp_password_enc),
         ai_enabled=row.ai_enabled,
-        ai_provider=getattr(row, "ai_provider", "anthropic") or "anthropic",
+        ai_provider=getattr(row, "ai_provider", "horde") or "horde",
         ai_model=row.ai_model,
         ai_concurrency=row.ai_concurrency or 10,
         has_ai_key=bool(row.ai_api_key_enc),
@@ -64,7 +64,7 @@ def save_settings(body: SmtpSettingsIn, user: User = Depends(current_user), db: 
     if body.ai_provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(status_code=422, detail="Unsupported AI provider.")
     row = get_or_create_settings(db, user.id)
-    previous_provider = getattr(row, "ai_provider", "anthropic") or "anthropic"
+    previous_provider = getattr(row, "ai_provider", "horde") or "horde"
     row.smtp_host = body.smtp_host.strip()
     row.smtp_port = body.smtp_port
     row.smtp_user = body.smtp_user.strip()

@@ -66,7 +66,9 @@ export default function Compose({ draft, setDraft }) {
   }, [draft]);
 
   const recipients = parseList(list);
-  const perEmail = (html.length / 4 + 400) * 0.1e-6 + (html.length / 4 + 200) * 0.5e-6;
+  // A rough guess at the price of a low-cost uncensored model ($0.15 per million tokens
+  // sent, $0.60 per million generated). AI Horde is free, and real prices differ.
+  const perEmail = (html.length / 4 + 2000) * 0.15e-6 + (html.length / 2 + 500) * 0.6e-6;
   const estTotal = mode === "rotate" ? perEmail * recipients.length : 0;
 
   const onFile = (e) => {
@@ -313,7 +315,7 @@ export default function Compose({ draft, setDraft }) {
         <textarea value={list} onChange={(e) => setList(e.target.value)} placeholder={"thabo@gmail.com, Thabo\nlerato@outlook.com, Lerato"} />
         <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 6 }}>
           {recipients.length} valid recipients detected
-          {mode === "rotate" && recipients.length > 0 && (<> · est. AI cost <strong style={{ color: "var(--beast)" }}>${estTotal.toFixed(2)}</strong></>)}
+          {mode === "rotate" && recipients.length > 0 && (<> · rough est. AI cost, free with AI Horde <strong style={{ color: "var(--beast)" }}>${estTotal.toFixed(2)}</strong></>)}
         </div>
 
         {/* Attachment (optional) */}

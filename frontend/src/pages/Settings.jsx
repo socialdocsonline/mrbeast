@@ -6,7 +6,7 @@ export default function Settings() {
   const [f, setF] = useState(null);
   const [aiKey, setAiKey] = useState("");
   const [hasAiKey, setHasAiKey] = useState(false);
-  const [savedAiProvider, setSavedAiProvider] = useState("anthropic");
+  const [savedAiProvider, setSavedAiProvider] = useState("horde");
   const [savedAiModel, setSavedAiModel] = useState("");
   const [savedAiEnabled, setSavedAiEnabled] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -28,7 +28,7 @@ export default function Settings() {
   const [pwMsg, setPwMsg] = useState("");
 
   useEffect(() => {
-    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); }).catch((e) => setErr(e.message));
+    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "horde"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); }).catch((e) => setErr(e.message));
     api.me().then((u) => setTwoFA(u.totp_enabled)).catch(() => {});
   }, []);
 
@@ -41,7 +41,7 @@ export default function Settings() {
     setBusy(true); setErr(""); setSaved(false); setAiTest(null);
     try {
       const s = await api.saveSettings({ ...f, smtp_password: null, ai_api_key: aiKey || null });
-      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey(""); setSaved(true);
+      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "horde"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey(""); setSaved(true);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };
@@ -117,23 +117,29 @@ export default function Settings() {
           </div>
           <div>
             <label>{selected.label} API key {hasSelectedAiKey && <span style={{ color: "var(--good)" }}>· saved</span>}</label>
-            <input type="password" disabled={busy || aiTesting} value={aiKey} onChange={(e) => { setAiKey(e.target.value); setAiTest(null); setSaved(false); }} placeholder={hasSelectedAiKey ? "stored" : selected.keyHint} autoComplete="new-password" />
+            <input type="password" disabled={busy || aiTesting} value={aiKey} onChange={(e) => { setAiKey(e.target.value); setAiTest(null); setSaved(false); }} placeholder={hasSelectedAiKey ? "stored" : selected.free ? "Leave blank — no key needed" : selected.keyHint} autoComplete="new-password" />
           </div>
           <div>
-            <label>Speed — AI writers at once ({f.ai_concurrency || 10})</label>
-            <input type="number" min="1" max="32" value={f.ai_concurrency ?? 10}
+            <label>Speed — AI writers at once ({Math.min(f.ai_concurrency || 10, selected.free ? 3 : 32)})</label>
+            <input type="number" min="1" max={selected.free ? 3 : 32} value={f.ai_concurrency ?? 10}
               onChange={(e) => set("ai_concurrency", Number(e.target.value))} />
             <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-              Higher = faster for big lists (e.g. 20 for 8,000). Limited by your provider's rate tier.
+              {selected.free
+                ? "The free service writes up to 3 emails at a time, and each can take one to two minutes."
+                : "Higher = faster for big lists (e.g. 20 for 8,000). Limited by your provider's rate tier."}
             </div>
           </div>
         </div>
         <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
-          <a href={selected.website} target="_blank" rel="noopener noreferrer">Get a {selected.label} API key</a>.
-          {providerChanged ? " Switching provider replaces the existing saved key. Paste the new provider's key before saving." : " Your key is stored encrypted and is only used with this provider."}
+          {selected.free ? (
+            <>Free, with no account or API key. It is a community service, so replies are slow and an email that cannot be rewritten in time is sent as the normal one. <a href={selected.website} target="_blank" rel="noopener noreferrer">About AI Horde</a>.</>
+          ) : (
+            <><a href={selected.website} target="_blank" rel="noopener noreferrer">Get a {selected.label} API key</a>.
+            {providerChanged ? " Switching provider replaces the existing saved key. Paste the new provider's key before saving." : " Your key is stored encrypted and is only used with this provider."}</>
+          )}
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <button className="btn ghost" onClick={testAi} disabled={aiTesting || busy || aiConfigChanged}>{aiTesting ? "Testing…" : "Test AI key"}</button>
+          <button className="btn ghost" onClick={testAi} disabled={aiTesting || busy || aiConfigChanged}>{aiTesting ? "Testing…" : selected.free ? "Test AI" : "Test AI key"}</button>
           <span className="muted" style={{ fontSize: 12 }}>{aiConfigChanged ? "Save your AI settings before testing." : "Tests the saved AI configuration."}</span>
         </div>
         {aiTest && (

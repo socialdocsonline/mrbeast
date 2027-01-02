@@ -59,19 +59,19 @@ class AiSettingsTests(unittest.TestCase):
                 self.assertEqual(resolve_ai(self.db, self.user.id)["key"], key)
 
     def test_switching_with_blank_key_clears_only_that_users_credential(self):
-        self.save("openai", "fake-openai-key")
+        self.save("sudoroute", "fake-sudoroute-key")
         self.save("nomask", "fake-nomask-key", user=self.other)
-        self.assertTrue(self.save("openai", model="custom-model").has_ai_key)
+        self.assertTrue(self.save("sudoroute", model="custom-model").has_ai_key)
         self.assertFalse(self.save("cleus").has_ai_key)
         self.assertEqual(resolve_ai(self.db, self.user.id)["key"], "")
         self.assertEqual(resolve_ai(self.db, self.other.id)["key"], "fake-nomask-key")
 
     def test_invalid_provider_is_rejected_before_writing_settings(self):
-        self.save("openai", "fake-openai-key")
+        self.save("sudoroute", "fake-sudoroute-key")
         with self.assertRaises(HTTPException) as err:
             self.save("invalid", "fake-other-key")
         self.assertEqual(err.exception.status_code, 422)
-        self.assertEqual(resolve_ai(self.db, self.user.id)["provider"], "openai")
+        self.assertEqual(resolve_ai(self.db, self.user.id)["provider"], "sudoroute")
 
     @patch("app.rotate.requests.post")
     def test_connectivity_endpoint_uses_saved_provider_and_key(self, post):
