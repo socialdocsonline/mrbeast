@@ -55,6 +55,7 @@ export const api = {
   testSend: (payload) => req("/smtp/test-send", { method: "POST", body: payload }),
   getSettings: () => req("/smtp/settings"),
   saveSettings: (payload) => req("/smtp/settings", { method: "PUT", body: payload }),
+  clearAiKey: (f) => req("/smtp/settings", { method: "PUT", body: { ...f, smtp_password: null, ai_api_key: null, ai_clear_key: true } }),
   smtpAccounts: () => req("/smtp/accounts"),
   addSmtpAccount: (payload) => req("/smtp/accounts", { method: "POST", body: payload }),
   updateSmtpAccount: (id, payload) => req(`/smtp/accounts/${id}`, { method: "PUT", body: payload }),

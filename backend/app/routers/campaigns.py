@@ -175,7 +175,7 @@ def get_campaign(campaign_id: int, user: User = Depends(current_user), db: Sessi
 def preview_adhoc(body: AdhocPreviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generate a few real samples from unsaved compose content, before creating a campaign."""
     ai = resolve_ai(db, user.id)
-    pairs = [(r.email, r.name or name_from_email(r.email)) for r in body.recipients[:3]]
+    pairs = [(r.email, r.name or name_from_email(r.email)) for r in body.recipients[:10]]
     items, note = _render_samples(ai, body.mode, body.subject, body.html_body, pairs, body.homoglyph_subject)
     return PreviewOut(items=items, note=note)
 

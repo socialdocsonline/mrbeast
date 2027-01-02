@@ -150,7 +150,7 @@ export default function Compose({ draft, setDraft }) {
   const runPreview = async () => {
     setSampling(true); setErr(""); setSamples(null);
     try {
-      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 3), mode, homoglyph_subject: homoglyph }));
+      setSamples(await api.previewCampaign({ subject, html_body: html, recipients: recipients.slice(0, 10), mode, homoglyph_subject: homoglyph }));
     } catch (e) { setErr(e.message); }
     finally { setSampling(false); }
   };
@@ -223,7 +223,7 @@ export default function Compose({ draft, setDraft }) {
         </div>
         {mode === "rotate" && (
           <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>
-            The AI gives each customer a different design (a new look each time, rotating through 12 designs) and keeps your message, offer and facts. Links, prices and dates stay locked.
+            The AI improves the writing of your letter and rebuilds it in a different design for each customer (12 designs in turn) using only the colors in your HTML. Your message, offer and facts are checked against the original, and links, prices and dates stay locked. If no version passes, that customer gets your original letter.
           </div>
         )}
 
@@ -298,7 +298,7 @@ export default function Compose({ draft, setDraft }) {
           </button>
           {mode === "rotate" && (
             <button className="btn ghost" onClick={runPreview} disabled={sampling || recipients.length === 0 || !subject}>
-              {sampling ? "Generating…" : "Preview AI samples"}
+              {sampling ? "Generating…" : `Preview AI samples (${Math.min(recipients.length, 10)})`}
             </button>
           )}
         </div>

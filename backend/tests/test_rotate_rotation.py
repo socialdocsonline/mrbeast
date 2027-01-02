@@ -142,8 +142,9 @@ class NewDesignCheckTests(unittest.TestCase):
         first rule of the next tag must not be joined onto it."""
         rules = rotate._style_rules(MASTER)
         # Three rules in the outer div, three in the heading, four in the paragraph,
-        # five on the button.
-        self.assertEqual(len(rules), 15)
+        # five on the button, less the five that are only a color.
+        self.assertEqual(len(rules), 10)
+        self.assertEqual(len(rotate._style_rules(MASTER, with_colors=True)), 15)
         for rule in rules:
             self.assertIsNone(re.search(r"\s[a-z-]+\s*:", rule.split(":", 1)[1]), rule)
 
@@ -238,21 +239,22 @@ class RotateAttemptTests(unittest.TestCase):
         self.assertIn("Until 31 March", result[1])
 
     def test_a_result_still_like_the_original_is_rejected(self):
-        (result, reason), calls = self.run_rotate([reply(SAME), reply(RECOLORED_AS_SENT)])
+        (result, reason), calls = self.run_rotate([reply(SAME), reply(RECOLORED_AS_SENT), reply(SAME)])
         self.assertIsNone(result)
         self.assertEqual(reason, _TOO_SIMILAR)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
     def test_the_send_falls_back_when_the_result_stays_too_similar(self):
         with patch.object(rotate, "_call_ai_verbose", lambda ai, system, user: (reply(SAME), None)):
             self.assertIsNone(rotate_email(self.AI, "Spring offer", MASTER, "Ada"))
 
-    def test_a_dropped_link_is_not_retried(self):
+    def test_a_dropped_link_is_asked_for_again_and_never_sent(self):
         missing = reply(FRESH.replace('<a href="[[LOCK0]]"', "<a"))
-        (result, reason), calls = self.run_rotate([missing])
+        (result, reason), calls = self.run_rotate([missing] * 3)
         self.assertIsNone(result)
         self.assertIn("locked link", reason)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 3)
+        self.assertIn("exactly once", calls[1])
 
     def test_every_provider_gets_the_same_instructions(self):
         """The brief, the locked link and the recipient all reach the model."""
