@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 from .crypto import decrypt
 from .models import Setting
 from .ai_providers import (
-    FREE_ACCESS as _FREE_ACCESS, build_request as _build_request, default_model as _default_model,
+    DEFAULT_PROVIDER as _DEFAULT_PROVIDER, FREE_ACCESS as _FREE_ACCESS,
+    SUPPORTED_PROVIDERS as _SUPPORTED_PROVIDERS,
+    build_request as _build_request, default_model as _default_model,
 )
 
 # AI Horde (the free service) queues each email behind other people's work, so a reply
@@ -92,8 +94,8 @@ def restore(output: str, tokens: dict) -> str:
 def resolve_ai(db: Session, user_id: int | None = None):
     row = db.query(Setting).filter(Setting.user_id == user_id).first()
     if row is None:
-        return {"enabled": False, "model": "claude-haiku-5-5", "key": ""}
-    provider = getattr(row, "ai_provider", "anthropic") or "anthropic"
+        return {"enabled": False, "model": _default_model(_DEFAULT_PROVIDER), "key": _FREE_ACCESS[_DEFAULT_PROVIDER]}
+    provider = getattr(row, "ai_provider", _DEFAULT_PROVIDER) or _DEFAULT_PROVIDER
     try:
         model = row.ai_model or _default_model(provider)
     except ValueError:
@@ -117,14 +119,14 @@ def _call_ai_verbose(ai: dict, system: str, user: str):
     rate-limit/overload (429/503/529) with backoff so high concurrency stays stable."""
     if not ai.get("key"):
         return None, "No AI key saved."
-    provider = ai.get("provider", "anthropic")
+    provider = ai.get("provider", _DEFAULT_PROVIDER)
     try:
         model = ai.get("model") or _default_model(provider)
         url, headers, body, extract = _build_request(provider, ai["key"], model, system, user)
     except ValueError as exc:
         return None, str(exc)
     last_detail = "unknown error"
-    provider = ai.get("provider", "anthropic")
+    provider = ai.get("provider", _DEFAULT_PROVIDER)
     timeout = REQUEST_TIMEOUTS.get(provider, 60)
     for attempt in range(ATTEMPTS.get(provider, 4)):
         try:
@@ -167,9 +169,11 @@ def ai_diagnostics(ai: dict) -> tuple[bool, str]:
     actual reason it failed. Works for whichever provider is selected."""
     if not ai.get("enabled"):
         return False, "AI is turned off. Flip 'AI enabled' on and save first."
+    provider = ai.get("provider", _DEFAULT_PROVIDER)
+    if provider not in _SUPPORTED_PROVIDERS:
+        return False, f"The AI provider '{provider}' is no longer offered. Choose another one in Settings and save."
     if not ai.get("key"):
         return False, "No AI key saved. Paste your API key for the selected provider and save."
-    provider = ai.get("provider", "anthropic")
     try:
         model = ai.get("model") or _default_model(provider)
     except ValueError as exc:
@@ -621,7 +625,7 @@ def _reached_the_end(text: str) -> bool:
 def _generate(ai: dict, subject: str, masked: str, tokens: dict, name: str | None,
               brief: str, nudge: str = ""):
     """One attempt at a rotated email. Returns ((subject, html), "") or (None, reason)."""
-    provider = ai.get("provider", "anthropic")
+    provider = ai.get("provider", _DEFAULT_PROVIDER)
     instructions = FREE_SYSTEM if provider in COMPACT_REPLIES else SYSTEM
     text, error = _call_ai_verbose(ai, instructions, _build_user(subject, masked, name, brief, nudge))
     if error:

@@ -192,7 +192,7 @@ class FreeModeTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_paid_providers_keep_the_full_instructions(self):
-        paid = dict(self.AI, provider="openai", key="k")
+        paid = dict(self.AI, provider="sudoroute", key="k")
         calls = []
 
         def fake(ai, system, user):
@@ -205,7 +205,7 @@ class FreeModeTests(unittest.TestCase):
 
 
 class RotateAttemptTests(unittest.TestCase):
-    AI = {"provider": "openai", "key": "fake", "model": "m", "enabled": True}
+    AI = {"provider": "sudoroute", "key": "fake", "model": "m", "enabled": True}
 
     def run_rotate(self, replies, master=MASTER):
         calls = []

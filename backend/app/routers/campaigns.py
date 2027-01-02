@@ -11,6 +11,10 @@ from ..models import Campaign, Recipient, User
 from ..schemas import CampaignIn, CampaignOut, PreviewOut, PreviewItem, EstimateOut, AdhocPreviewIn
 from ..security import current_user
 from ..smtp_client import provider_of, get_or_create_settings
+from ..ai_providers import FREE_ACCESS
+
+FREE_PROVIDER = next(iter(FREE_ACCESS))
+
 from ..rotate import rotate_email, rotate_preview, resolve_ai, name_from_email
 from ..queue import task_queue
 from ..tasks import send_campaign, _merge
@@ -194,14 +198,18 @@ def estimate_campaign(campaign_id: int, user: User = Depends(current_user), db: 
     n = campaign.total
     if campaign.mode != "rotate":
         return EstimateOut(recipients=n, est_usd=0.0, per_email_usd=0.0, note="Stable mode uses no AI — $0.")
-    # Haiku 5.5: $0.10 / 1M input, $0.50 / 1M output. ~chars/4 = tokens.
-    in_tok = len(campaign.html_body) / 4 + 400
-    out_tok = len(campaign.html_body) / 4 + 200
-    per = in_tok * 0.10 / 1e6 + out_tok * 0.50 / 1e6
+    ai = resolve_ai(db, user.id)
+    if ai.get("provider") == FREE_PROVIDER:
+        return EstimateOut(recipients=n, est_usd=0.0, per_email_usd=0.0, note="AI Horde is free.")
+    # A guess at the price of a low-cost uncensored model: $0.15 / 1M tokens sent and
+    # $0.60 / 1M generated. ~chars/4 = tokens, plus the instructions the app adds.
+    in_tok = len(campaign.html_body) / 4 + 2000
+    out_tok = len(campaign.html_body) / 2 + 500
+    per = in_tok * 0.15 / 1e6 + out_tok * 0.60 / 1e6
     return EstimateOut(
         recipients=n, est_usd=round(per * n, 2), per_email_usd=round(per, 6),
         note=(
-            "Rough estimate at Claude Haiku list prices. Other providers and models are "
-            "priced differently, so check your provider's pricing page."
+            "Rough guess at the price of a low-cost uncensored model. Prices differ "
+            "between providers and models, so check your provider's pricing page."
         ),
     )

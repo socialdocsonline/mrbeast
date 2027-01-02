@@ -260,12 +260,15 @@ class LinkTests(unittest.TestCase):
         odd = click(3, self.EMAIL, track_token(3, self.EMAIL), "javascript:alert(1)", db)
         self.assertEqual(odd.headers["location"], "/")
 
-    def test_cost_estimate_says_it_may_not_match_your_provider(self):
+    def test_cost_estimate_says_it_is_a_guess(self):
         campaign = SimpleNamespace(id=1, user_id=1, mode="rotate", total=100, html_body="<p>Hello</p>")
-        db = SimpleNamespace(get=lambda model, cid: campaign if model.__name__ == "Campaign" and cid == 1 else None)
+        no_settings = SimpleNamespace(filter=lambda *a: SimpleNamespace(first=lambda: None))
+        db = SimpleNamespace(get=lambda model, cid: campaign if model.__name__ == "Campaign" and cid == 1 else None,
+                             query=lambda *a: no_settings)
         user = SimpleNamespace(id=1)
         out = estimate_campaign(1, user, db)
-        self.assertIn("differently", out.note.lower())
+        self.assertIn("rough guess", out.note.lower())
+        self.assertGreater(out.est_usd, 0)
 
 
 class WebhookUrlTests(unittest.TestCase):

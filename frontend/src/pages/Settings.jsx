@@ -6,7 +6,7 @@ export default function Settings() {
   const [f, setF] = useState(null);
   const [aiKey, setAiKey] = useState("");
   const [hasAiKey, setHasAiKey] = useState(false);
-  const [savedAiProvider, setSavedAiProvider] = useState("anthropic");
+  const [savedAiProvider, setSavedAiProvider] = useState("horde");
   const [savedAiModel, setSavedAiModel] = useState("");
   const [savedAiEnabled, setSavedAiEnabled] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -28,7 +28,7 @@ export default function Settings() {
   const [pwMsg, setPwMsg] = useState("");
 
   useEffect(() => {
-    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); }).catch((e) => setErr(e.message));
+    api.getSettings().then((s) => { setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "horde"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); }).catch((e) => setErr(e.message));
     api.me().then((u) => setTwoFA(u.totp_enabled)).catch(() => {});
   }, []);
 
@@ -41,7 +41,7 @@ export default function Settings() {
     setBusy(true); setErr(""); setSaved(false); setAiTest(null);
     try {
       const s = await api.saveSettings({ ...f, smtp_password: null, ai_api_key: aiKey || null });
-      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "anthropic"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey(""); setSaved(true);
+      setF(s); setHasAiKey(s.has_ai_key); setSavedAiProvider(s.ai_provider || "horde"); setSavedAiModel(s.ai_model); setSavedAiEnabled(s.ai_enabled); setAiKey(""); setSaved(true);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };

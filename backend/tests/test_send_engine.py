@@ -147,7 +147,7 @@ class ReadyFirstTests(EngineCase):
             return None
 
         with patch.object(tasks, "rotate_email", write):
-            self.deliver(use_ai=True, subj=lambda r: "slow" if r is self.rows[0] else "fast")
+            self.deliver(use_ai=True, subj=lambda r: "slow" if r.email == self.rows[0].email else "fast")
         self.assertEqual(len(self.pool.sent), 6)
         self.assertEqual(self.pool.sent[-1], slow, "the slow email goes last, not first")
         self.assertEqual(self.statuses(), ["sent"] * 6)

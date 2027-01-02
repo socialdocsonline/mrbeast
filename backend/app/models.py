@@ -122,8 +122,9 @@ class Setting(Base):
     # AI (Rotate mode) — also dashboard-managed, key encrypted at rest
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_concurrency: Mapped[int] = mapped_column(Integer, default=10)
-    ai_provider: Mapped[str] = mapped_column(String(20), default="anthropic")  # provider registry in ai_providers.py
-    ai_model: Mapped[str] = mapped_column(String(80), default="claude-haiku-5-5")
+    # New settings start on the free provider, which needs no key; the registry is in ai_providers.py.
+    ai_provider: Mapped[str] = mapped_column(String(20), default="horde")
+    ai_model: Mapped[str] = mapped_column(String(80), default="koboldcpp/Qwen3.5-35B-A3B-heretic-v2")
     ai_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Compliance / footer

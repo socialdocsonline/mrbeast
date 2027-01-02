@@ -4,11 +4,11 @@ import { AI_PROVIDERS, getAiProvider } from "../src/aiProviders.js";
 
 test("provider choices match the requested order and exact IDs", () => {
   assert.deepEqual(AI_PROVIDERS.map(p => p.id), [
-    "openai", "anthropic", "deepseek", "oathbreaker", "openuncensored", "sudoroute", "venice",
+    "horde", "oathbreaker", "openuncensored", "sudoroute", "venice",
     "featherless", "abliteration", "uncensoredcom", "cleus", "nanogpt", "nomask",
-    "chutes", "arliai", "gab", "openrouter", "naga", "horde",
+    "chutes", "arliai", "gab", "openrouter", "naga",
   ]);
-  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 19);
+  assert.equal(new Set(AI_PROVIDERS.map(p => p.id)).size, 16);
 });
 
 test("the free provider needs no key", () => {
@@ -23,5 +23,5 @@ test("every provider has an editable model default, credentials hint and HTTPS w
     assert.ok(p.keyHint.length > 0);
     assert.equal(new URL(p.website).protocol, "https:");
   }
-  assert.equal(getAiProvider(undefined).id, "anthropic");
+  assert.equal(getAiProvider(undefined).id, "horde");
 });

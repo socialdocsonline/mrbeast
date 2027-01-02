@@ -57,20 +57,21 @@ docker-compose.yml                               — runs the whole stack
 
 ## AI provider settings
 
-The dashboard supports OpenAI, Anthropic (Claude), DeepSeek, Oathbreaker AI,
-OpenUncensored, SudoRoute, Venice AI, Featherless, Abliteration.ai,
-Uncensored.com, Cleus, NanoGPT, NoMask AI, Chutes, ArliAI, Gab AI, OpenRouter
-and NagaAI, plus AI Horde which is free and needs no API key. Select a provider in
-**Settings**, confirm an available model ID, enter that provider's API key,
-save, and use **Test AI key**. Only use AI for lawful, consent-based communications.
-Model availability and API usage charges depend on your provider and account.
+The dashboard offers AI Horde (free, no key), Oathbreaker AI, OpenUncensored, SudoRoute,
+Venice AI, Featherless, Abliteration.ai, Uncensored.com, Cleus, NanoGPT, NoMask AI,
+Chutes, ArliAI, Gab AI, OpenRouter and NagaAI. Every one of them offers a model in an
+uncensored form, and the model named for each provider in **Settings** is an uncensored
+one. New settings start on AI Horde. To use another provider, select it in **Settings**,
+enter that provider's API key, save, and use **Test AI key**. You can replace the model
+ID with another that the provider offers. Only use AI for lawful, consent-based
+communications. Model availability and API usage charges depend on your provider and account.Model availability and API usage charges depend on your provider and account.
 Venice AI uses the provider's `default` model alias by default; you can enter a specific
 Venice text-model ID in Settings instead.
 
 ### Free AI with no key
 
-**AI Horde (free)** needs no account and no API key. Pick it under **AI provider** in
-Settings, leave the key field empty, save, and press **Test AI**.
+**AI Horde (free)** is the default provider. It needs no account and no API key:
+leave the key field empty, save, and press **Test AI**.
 
 AI Horde is a free, community-run service: volunteers run the models on their own
 computers, and requests wait in a queue. Because of that:

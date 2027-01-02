@@ -53,7 +53,7 @@ class SmtpSettingsIn(BaseModel):
     batch_size: int = 150
     pause_seconds: int = 2
     ai_enabled: bool = False
-    ai_provider: str = "anthropic"  # validated against ai_providers.SUPPORTED_PROVIDERS
+    ai_provider: str = "horde"  # the free provider; validated against ai_providers.SUPPORTED_PROVIDERS
     ai_model: str = ""  # blank = selected provider default
     ai_concurrency: int = 10
     ai_api_key: str | None = None  # blank = keep only if provider is unchanged
@@ -78,7 +78,7 @@ class SmtpSettingsOut(BaseModel):
     pause_seconds: int
     has_password: bool
     ai_enabled: bool
-    ai_provider: str = "anthropic"
+    ai_provider: str = "horde"
     ai_model: str
     ai_concurrency: int = 10
     has_ai_key: bool
