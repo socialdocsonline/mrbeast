@@ -200,7 +200,7 @@ export default function Compose({ draft, setDraft }) {
         </div>
         {mode === "rotate" && (
           <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 8 }}>
-            The AI rebuilds your letter in a different design for each customer (12 designs in turn) using only the colors in your HTML. Your message, offer and facts are checked against the original, and links, prices and dates stay locked. If no version passes, that customer gets your original letter.
+            The AI improves the writing of your letter and rebuilds it in a different design for each customer (12 designs in turn) using only the colors in your HTML. Your message, offer and facts are checked against the original, and links, prices and dates stay locked. If no version passes, that customer gets your original letter.
           </div>
         )}
 

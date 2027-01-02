@@ -11,7 +11,8 @@ complaint handling. Campaigns run in one of two modes:
 
 - **Stable** sends the same email to everyone through a throttled, per-provider-paced,
   crash-safe engine.
-- **Rotate** has an AI rebuild the email for each recipient with a different look. Each
+- **Rotate** has an AI improve the letter's writing (a clearer headline, the main point first,
+  tighter copy, a stronger button) and rebuild it for each recipient with a different look. Each
   email takes the next of 12 designs in a fixed rotation, so neighbouring emails never
   share one, and the message, offer and facts stay the same. Links, prices and dates are
   locked so they cannot be altered. Whichever AI you use, the app checks its work:

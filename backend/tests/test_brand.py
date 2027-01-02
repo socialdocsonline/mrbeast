@@ -127,6 +127,20 @@ class WholeRotateTests(unittest.TestCase):
             self.assertIn('href="https://shop.example/renew"', result[1])
             self.assertIn("Ada, it is renewal time", result[1])
 
+    def test_every_model_is_asked_to_improve_the_letter(self):
+        for instructions in (rotate.SYSTEM, rotate.FREE_SYSTEM):
+            self.assertIn("better", instructions.lower())
+            self.assertIn("fact", instructions)
+
+    def test_a_tighter_better_letter_passes_the_checks(self):
+        better = OFF_BRAND.replace("Your Gold plan renews soon. Take 20% off with code SAVE20, or call "
+            "555-0142 if you have any question.", "Keep your Gold plan going and save 20% with code "
+            "SAVE20. Questions? Call 555-0142.")
+        self.assertNotEqual(better, OFF_BRAND)
+        (result, reason), _ = self.run_rotate("sudoroute", [reply(better, "Your Gold plan renews soon")])
+        self.assertEqual(reason, "")
+        self.assertIn("Keep your Gold plan going", result[1])
+
     def test_the_model_is_told_what_it_got_wrong(self):
         bad = reply(OFF_BRAND.replace("SAVE20", "SAVE30"))
         (result, reason), calls = self.run_rotate("sudoroute", [bad, reply(OFF_BRAND)])
